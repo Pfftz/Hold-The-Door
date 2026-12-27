@@ -19,6 +19,7 @@ Single Source of Truth for the **Slanted Top-Down 3D Arcade-Idle Mascot-Horror F
 - **Engine:** Phaser `4.3.0` built-in `World3D` (`this.add.world3D(360, 640, 720, 1280)`), Beam WebGL renderer with native WebGL context-loss recovery, Phaser 4 APIs only (guided by `.agents/skills/world3d/SKILL.md` and `.agents/skills/phaser4-core/SKILL.md`).
 - **Language:** TypeScript (`strict: true`, `noUncheckedIndexedAccess: true`, zero `any`; ESLint v9 omitted in favor of strict `tsc --noEmit` + Vitest).
 - **Bundler:** Vite `6` configured with `base: './'` and a dedicated `phaser` manual chunk for YouTube Playables relative asset paths.
+- **Player-Facing Title Rule:** Use `"Hold The Door!"` exclusively in `index.html`, `BootScene`, `MenuScene`, `HudScene`, and `ShopScene`. Keep `"FLOOR 50"` strictly internal as legacy codename so starting on `Floor 10` does not confuse players.
 - **Viewport:** Mobile-first portrait (`720x1280` logical resolution) using `Phaser.Scale.FIT` with `CENTER_BOTH`, playable via 1-thumb touch drag (mobile) and mouse/keyboard (desktop).
 - **Zero External Runtime Dependencies:** Zero external CDN asset links, hosted fonts, analytics scripts, external audio files, or third-party ad SDKs at runtime. The single mandatory YouTube Playables host bridge (`https://www.youtube.com/game_api/v1`) loads in `index.html` `<head>` before the bundled module and degrades to `LocalMockAdapter` offline or on `localhost`.
 
@@ -126,7 +127,7 @@ src/
 
 ### 3-Ring Spacious Multi-Room Blueprints (`FloorBlueprintGenerator`)
 
-- **Tile Types:** `FLOOR`, `SOLID_CONCRETE` (outer perimeter + structural cores, never smashable), `DRYWALL` (interior partition walls, smashable by Tyrant into permanent `DRYWALL_RUBBLE`), `DRYWALL_RUBBLE` (walkable shortcut for both player and Tyrant), `GLASS_WALL` (blocks movement, lets players see Ring 3 Golden NPCs and Vault Chests from early rings), `ELEVATOR_PAD`, `DOOR_GATE`, `HAZARD_FIRE` (Phase B), `HAZARD_STEAM` (Phase B).
+- **Tile Types:** `FLOOR`, `SOLID_CONCRETE` (outer perimeter + structural cores, never smashable), `DRYWALL` (interior partition walls, smashable by Tyrant into permanent `DRYWALL_RUBBLE`), `DRYWALL_RUBBLE` (walkable shortcut for both player and Tyrant), `GLASS_WALL` (blocks movement, lets players see Ring 3 Golden NPCs and Vault Chests from early rings), `ELEVATOR_PAD` (walkable for player; **strictly non-walkable for Tyrant**), `DOOR_GATE` (walkable for player only when open; **strictly non-walkable for Tyrant** so it stops at the outer threshold and never enters the cab to body-block), `HAZARD_FIRE` (Phase B), `HAZARD_STEAM` (Phase B).
 - **Ring 1 (Elevator Safe Lobby):** Center-south spawn zone. Doors lock immediately after the player steps off `ELEVATOR_PAD` (`EXPLORING_LOCKED`). Holds `1` to `2` starter NPCs and the bright yellow **Floor Power Cable** leading directly toward Ring 2 (zero blind key-hunts).
 - **Ring 2 (Mandatory Fuse Wing):** Holds `2` to `3` NPCs and the **Elevator Fuse**. Stepping within `1.4` tiles auto-pulls it (`0.35s` spark/snap), shifting to `EXTRACTION_UNLOCKED`: elevator doors open, the floor cable turns into pulsing **green return chevrons**, and the **Extraction Alarm** awakens the Wall-Smashing Tyrant.
 - **Ring 3 (Outer Glass Corner Vaults):** Visible through `GLASS_WALL` panes from early exploration; contains `1` to `2` **Golden VIP NPCs** (`60c` base) and `1` to `2` **Vault Chests** (`40c` instant pickup).
@@ -145,11 +146,16 @@ src/
   - Move speed drag: `-5%` per carried NPC, hard-capped at **`-15%`** (reached at `3+` carried NPCs).
   - Expanding **Red Noise Ring:** `radiusTiles = 3.5 + 1.8 * carriedCount`, rendered cleanly on the floor decal layer, drawing the Tyrant directly toward the player.
 
-### Non-Fatal Swipe & Breach Rules
+### Non-Fatal Swipe & Breach Rules (Suit Plating Priority)
 
-1. If the Tyrant lands a swipe while `carriedStack.length > 0`: **non-fatal knock-off**. The top stacked NPC is knocked off and flees/despawns (resetting the unbanked stack multiplier), and the player gains `1.0s` of i-frames (`swipeIFramesSec: 1.0`) plus a `0.6s` `+20%` adrenaline slip-past speed burst to prevent unfair corner pinning.
-2. Else if `carriedStack.length === 0` and `currentSuitPlating > 0`: consume `1` Suit Plating charge and grant `1.0s` i-frames + slip-past boost.
-3. Else (`carriedStack.length === 0` and `currentSuitPlating === 0`): transition to **`BREACH_CRITICAL`**. If the player owns `Second_Chance`, auto-consume it; otherwise prompt `RewardService.requestReward('REVIVE')` (max `1` per run). A successful save staggers/repels the Tyrant for `3.0s`, grants `1.5s` i-frames, and resumes exploration. Declining or exhausting Revive -> `GAME_OVER`.
+1. If the Tyrant lands a melee swipe while `currentSuitPlating > 0`: **Suit Plating absorbs FIRST**. Consume `1` active Suit Plating charge, preserve the player's entire `carriedStack` and stack multiplier intact, and grant `1.0s` of i-frames (`swipeIFramesSec: 1.0`) plus a `0.6s` `+20%` adrenaline slip-past speed burst (`swipeAdrenalineBoostMult: 1.2`).
+2. Else if `currentSuitPlating === 0` and `carriedStack.length > 0`: **non-fatal knock-off**. The top stacked NPC is knocked off and flees/despawns (reducing the unbanked stack multiplier), and the player gains `1.0s` of i-frames plus the `0.6s` `+20%` adrenaline speed burst.
+3. Else (`currentSuitPlating === 0` and `carriedStack.length === 0`): transition to **`BREACH_CRITICAL`**. If the player owns `Second_Chance`, auto-consume it; otherwise prompt `RewardService.requestReward('REVIVE')` (max `1` per run). A successful save staggers/repels the Tyrant for `3.0s`, grants `1.5s` i-frames, and resumes exploration. Declining or exhausting Revive -> `GAME_OVER`.
+
+### Elevator Pad & Door Closing Fairness
+
+- `ELEVATOR_PAD` tiles inside the cab and `DOOR_GATE` threshold tiles are **non-walkable for the Tyrant** at all times. The Tyrant stops at the outer `DOOR_GATE` threshold and can swipe players lingering in the doorway during `EXTRACTION_UNLOCKED`, never entering the cab to body-block.
+- The instant the player triggers `CLOSE DOOR [E]` while on `ELEVATOR_PAD` (`DOOR_CLOSING`), lock the threshold against all Tyrant swipes so buzzer-beater closes feel fair and responsive.
 
 ### `ExtractionStateMachine` Floor Lifecycle
 
@@ -299,7 +305,7 @@ Deferred until after user playtests Phase A and approves the core loop:
     "alarmRampDurationSec": 45,
     "wallTelegraphSec": 1.0,
     "shortcutSavingsTiles": 3.5,
-    "swipeRangeTiles": 1.05,
+    "swipeRangeTiles": 1.15,
     "swipeRecoverySec": 1.1,
     "unlockFloor": 10,
     "colorHex": "#111318",

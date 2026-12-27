@@ -1,6 +1,6 @@
 import type { PauseReason, PersistedEnvelope, RunSaveData } from '../types/schema';
 
-const STORAGE_KEY = 'floor50_hold_the_door_v2';
+const STORAGE_KEY = 'hold_the_door_v3';
 const MAX_SAVE_BYTES = 2048;
 
 export interface LoadResult {
@@ -147,7 +147,7 @@ class LocalMockAdapter implements PlatformAdapter {
 }
 
 function createEmptyEnvelope(): PersistedEnvelope {
-  return { schemaVersion: 2, activeRun: null, bestScore: 0 };
+  return { schemaVersion: 3, activeRun: null, bestScore: 0 };
 }
 
 function isValidRunSaveData(raw: unknown): raw is RunSaveData {
@@ -156,24 +156,31 @@ function isValidRunSaveData(raw: unknown): raw is RunSaveData {
   }
   const obj = raw as Record<string, unknown>;
   return (
-    obj.schemaVersion === 2 &&
+    obj.schemaVersion === 3 &&
     typeof obj.currentFloor === 'number' &&
     typeof obj.coins === 'number' &&
-    typeof obj.ammo === 'number' &&
-    typeof obj.weaponLevel === 'number' &&
-    Array.isArray(obj.activeBuffs) &&
-    typeof obj.perfectFloorStreak === 'number' &&
-    typeof obj.emptySlamStreak === 'number' &&
-    typeof obj.emptySlamCount === 'number' &&
-    typeof obj.totalRescued === 'number' &&
+    typeof obj.bestCoins === 'number' &&
     typeof obj.totalCoinsEarned === 'number' &&
     typeof obj.floorsCleared === 'number' &&
-    typeof obj.ammoPackPurchasesThisRun === 'number' &&
+    typeof obj.upgradeSpeed === 'number' &&
+    typeof obj.upgradeCarry === 'number' &&
+    typeof obj.upgradeTool === 'number' &&
+    typeof obj.upgradeShield === 'number' &&
+    typeof obj.upgradeWinchRadar === 'number' &&
+    typeof obj.currentSuitPlating === 'number' &&
+    typeof obj.hasSecondChance === 'boolean' &&
     typeof obj.reviveUsedThisRun === 'boolean' &&
-    Array.isArray(obj.offeredBracketIds) &&
-    (obj.pendingBracketOfferId === null || obj.pendingBracketOfferId === 'KNIFE') &&
+    typeof obj.cleanSweepStreak === 'number' &&
+    typeof obj.cleanSweepsTotal === 'number' &&
+    typeof obj.totalBankedNpcs === 'number' &&
+    typeof obj.offeredBracketTwoOffer === 'boolean' &&
+    typeof obj.pendingBracketOffer === 'boolean' &&
     typeof obj.pendingShop === 'boolean'
   );
+}
+
+export function getUtf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).byteLength;
 }
 
 export class PlatformService {
@@ -234,9 +241,7 @@ export class PlatformService {
     this.adapter.gameReady();
   }
 
-  /**
-   * YouTube Playables certification requires awaiting loadData() before any saveData().
-   */
+  // YouTube Playables certification requires awaiting loadData() before any saveData().
   public initAndLoad(): Promise<LoadResult> {
     if (this.loadBarrier) {
       return this.loadBarrier;
@@ -247,15 +252,9 @@ export class PlatformService {
 
   public getCachedEnvelope(): PersistedEnvelope {
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       bestScore: this.cachedEnvelope.bestScore,
-      activeRun: this.cachedEnvelope.activeRun
-        ? {
-            ...this.cachedEnvelope.activeRun,
-            activeBuffs: this.cachedEnvelope.activeRun.activeBuffs.map((b) => ({ ...b })),
-            offeredBracketIds: [...this.cachedEnvelope.activeRun.offeredBracketIds],
-          }
-        : null,
+      activeRun: this.cachedEnvelope.activeRun ? { ...this.cachedEnvelope.activeRun } : null,
     };
   }
 
@@ -266,8 +265,8 @@ export class PlatformService {
   public async saveActiveRun(run: RunSaveData): Promise<void> {
     await this.initAndLoad();
     this.cachedEnvelope = {
-      schemaVersion: 2,
-      activeRun: run,
+      schemaVersion: 3,
+      activeRun: { ...run },
       bestScore: Math.max(this.cachedEnvelope.bestScore, run.totalCoinsEarned),
     };
     await this.persistEnvelope();
@@ -282,7 +281,7 @@ export class PlatformService {
     const beatBest = finalScore !== undefined && nextBest > this.cachedEnvelope.bestScore;
 
     this.cachedEnvelope = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       activeRun: null,
       bestScore: nextBest,
     };
@@ -379,7 +378,7 @@ export class PlatformService {
         throw new Error('Invalid envelope root');
       }
       const env = parsed as Record<string, unknown>;
-      if (env.schemaVersion !== 2) {
+      if (env.schemaVersion !== 3) {
         throw new Error('Incompatible save schema version');
       }
 
@@ -395,7 +394,7 @@ export class PlatformService {
             : null;
 
       this.cachedEnvelope = {
-        schemaVersion: 2,
+        schemaVersion: 3,
         bestScore,
         activeRun,
       };
@@ -410,7 +409,7 @@ export class PlatformService {
 
   private async persistEnvelope(): Promise<void> {
     const serialized = JSON.stringify(this.cachedEnvelope);
-    if (serialized.length > MAX_SAVE_BYTES) {
+    if (getUtf8ByteLength(serialized) > MAX_SAVE_BYTES) {
       return;
     }
     try {

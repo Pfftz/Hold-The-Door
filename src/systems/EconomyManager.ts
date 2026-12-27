@@ -1,39 +1,45 @@
 import type { GameDataBundle } from '../data';
-import type { ActiveBuffState, BuffConfig, RunSaveData, WeaponConfig } from '../types/schema';
+import type { RunSaveData, ToolConfig, UpgradeConfig, UpgradeId } from '../types/schema';
 
 export class EconomyManager {
   private readonly data: GameDataBundle;
   private coins = 0;
   private totalCoinsEarned = 0;
-  private ammo: number;
-  private weaponLevel = 0;
-  private activeBuffs: ActiveBuffState[] = [];
-  private ammoPackPurchasesThisRun = 0;
-  private infinityAmmoRemainingSec = 0;
+  private levels = new Map<UpgradeId, number>();
+  private currentSuitPlating = 0;
+  private hasSecondChance = false;
 
   constructor(data: GameDataBundle) {
     this.data = data;
-    this.ammo = data.economy.maxAmmo;
+    this.reset();
   }
 
   public reset(): void {
     this.coins = 0;
     this.totalCoinsEarned = 0;
-    this.ammo = this.data.economy.maxAmmo;
-    this.weaponLevel = 0;
-    this.activeBuffs = [];
-    this.ammoPackPurchasesThisRun = 0;
-    this.infinityAmmoRemainingSec = 0;
+    this.levels.clear();
+    this.levels.set('UPG_SPEED', 0);
+    this.levels.set('UPG_CARRY', 0);
+    this.levels.set('UPG_TOOL', 0);
+    this.levels.set('UPG_SHIELD', 0);
+    this.levels.set('UPG_WINCH_RADAR', 0);
+    this.currentSuitPlating = 0;
+    this.hasSecondChance = false;
   }
 
   public hydrate(save: RunSaveData): void {
     this.coins = Math.max(0, Math.floor(save.coins));
     this.totalCoinsEarned = Math.max(0, Math.floor(save.totalCoinsEarned));
-    this.ammo = Math.max(0, Math.min(this.data.economy.maxAmmo, Math.floor(save.ammo)));
-    this.weaponLevel = Math.max(0, Math.floor(save.weaponLevel));
-    this.activeBuffs = save.activeBuffs.map((b) => ({ ...b }));
-    this.ammoPackPurchasesThisRun = Math.max(0, Math.floor(save.ammoPackPurchasesThisRun));
-    this.infinityAmmoRemainingSec = 0;
+    this.levels.set('UPG_SPEED', this.clampLevel('UPG_SPEED', save.upgradeSpeed));
+    this.levels.set('UPG_CARRY', this.clampLevel('UPG_CARRY', save.upgradeCarry));
+    this.levels.set('UPG_TOOL', this.clampLevel('UPG_TOOL', save.upgradeTool));
+    this.levels.set('UPG_SHIELD', this.clampLevel('UPG_SHIELD', save.upgradeShield));
+    this.levels.set('UPG_WINCH_RADAR', this.clampLevel('UPG_WINCH_RADAR', save.upgradeWinchRadar));
+    this.currentSuitPlating = Math.max(
+      0,
+      Math.min(this.getMaxSuitPlating(), Math.floor(save.currentSuitPlating)),
+    );
+    this.hasSecondChance = Boolean(save.hasSecondChance);
   }
 
   public getCoins(): number {
@@ -61,268 +67,141 @@ export class EconomyManager {
     return true;
   }
 
-  public getAmmo(): number {
-    return this.ammo;
-  }
-
-  public getMaxAmmo(): number {
-    return this.data.economy.maxAmmo;
-  }
-
-  public addAmmo(amount: number): number {
-    if (amount <= 0) {
-      return 0;
+  public getUpgradeConfig(id: UpgradeId): UpgradeConfig {
+    const found = this.data.upgrades.find((u) => u.id === id);
+    if (!found) {
+      throw new Error(`Missing upgrade config for ${id}`);
     }
-    const prev = this.ammo;
-    this.ammo = Math.min(this.data.economy.maxAmmo, this.ammo + amount);
-    return this.ammo - prev;
+    return found;
   }
 
-  public setAmmoForTest(value: number): void {
-    this.ammo = Math.max(0, Math.min(this.data.economy.maxAmmo, Math.floor(value)));
+  public getUpgradeLevel(id: UpgradeId): number {
+    return this.levels.get(id) ?? 0;
   }
 
-  public activateInfinityAmmo(durationSec: number): void {
-    this.infinityAmmoRemainingSec = Math.max(this.infinityAmmoRemainingSec, durationSec);
-  }
-
-  public getInfinityAmmoRemainingSec(): number {
-    return this.infinityAmmoRemainingSec;
-  }
-
-  public tickTimers(deltaSec: number): void {
-    if (deltaSec > 0 && this.infinityAmmoRemainingSec > 0) {
-      this.infinityAmmoRemainingSec = Math.max(0, this.infinityAmmoRemainingSec - deltaSec);
+  public setUpgradeLevelForTest(id: UpgradeId, level: number): void {
+    this.levels.set(id, this.clampLevel(id, level));
+    if (id === 'UPG_SHIELD') {
+      this.currentSuitPlating = this.getMaxSuitPlating();
     }
   }
 
-  public consumeShotAmmo(): boolean {
-    if (this.infinityAmmoRemainingSec > 0) {
-      return true;
-    }
-    if (this.ammo <= 0) {
-      return false;
-    }
-    this.ammo -= 1;
-    return true;
-  }
-
-  public getWeaponLevel(): number {
-    return this.weaponLevel;
-  }
-
-  public setWeaponLevelForTest(level: number): void {
-    this.weaponLevel = Math.max(0, Math.floor(level));
-  }
-
-  public getUpgradeCost(level = this.weaponLevel): number {
+  public getUpgradeCost(level: number): number {
     const eco = this.data.economy;
     return eco.upgradeCostBase + eco.upgradeCostLinear * level + eco.upgradeCostQuad * level * level;
   }
 
-  public canUpgradeWeapon(): boolean {
-    return this.coins >= this.getUpgradeCost(this.weaponLevel);
+  public getNextUpgradeCost(id: UpgradeId): number {
+    return this.getUpgradeCost(this.getUpgradeLevel(id));
   }
 
-  public upgradeWeapon(): boolean {
-    const cost = this.getUpgradeCost(this.weaponLevel);
+  public canPurchaseUpgrade(id: UpgradeId): boolean {
+    const cfg = this.getUpgradeConfig(id);
+    const level = this.getUpgradeLevel(id);
+    if (level >= cfg.maxLevel) {
+      return false;
+    }
+    return this.coins >= this.getUpgradeCost(level);
+  }
+
+  public purchaseUpgrade(id: UpgradeId): boolean {
+    if (!this.canPurchaseUpgrade(id)) {
+      return false;
+    }
+    const level = this.getUpgradeLevel(id);
+    const cost = this.getUpgradeCost(level);
     if (!this.spendCoins(cost)) {
       return false;
     }
-    this.weaponLevel += 1;
+    this.levels.set(id, level + 1);
+    if (id === 'UPG_SHIELD') {
+      this.currentSuitPlating = Math.min(this.getMaxSuitPlating(), this.currentSuitPlating + 1);
+    }
     return true;
   }
 
-  public getWeaponTier(level = this.weaponLevel): WeaponConfig {
-    const sorted = [...this.data.weapons].sort((a, b) => a.tierLevel - b.tierLevel);
+  public getBaseMoveSpeed(): number {
+    const speedLv = this.getUpgradeLevel('UPG_SPEED');
+    const cfg = this.getUpgradeConfig('UPG_SPEED');
+    return this.data.economy.baseMoveSpeedTilesPerSec * (1 + speedLv * cfg.perLevelBonus);
+  }
+
+  public getCarryCap(): number {
+    return this.data.economy.baseCarryCap + this.getUpgradeLevel('UPG_CARRY');
+  }
+
+  public getToolLevel(): number {
+    return this.getUpgradeLevel('UPG_TOOL');
+  }
+
+  public getActiveToolTier(level = this.getToolLevel()): ToolConfig {
+    const sorted = [...this.data.tools].sort((a, b) => a.tierLevel - b.tierLevel);
     const fallback = sorted[0];
     if (!fallback) {
-      throw new Error('weapons.json must contain at least one weapon tier.');
+      throw new Error('tools.json must define at least one tool tier.');
     }
     let selected = fallback;
-    for (const weapon of sorted) {
-      if (weapon.tierLevel <= level) {
-        selected = weapon;
+    for (const tool of sorted) {
+      if (tool.tierLevel <= level) {
+        selected = tool;
       }
     }
     return selected;
   }
 
-  public getBaseWeaponDamage(level = this.weaponLevel, damageBuffMultiplier = 1): number {
-    const tier = this.getWeaponTier(level);
-    return Math.round((10 + 4 * level) * tier.tierMultiplier * damageBuffMultiplier);
+  public getMaxSuitPlating(): number {
+    return this.getUpgradeLevel('UPG_SHIELD');
   }
 
-  public getPelletDamage(level = this.weaponLevel, damageBuffMultiplier = 1): number {
-    const tier = this.getWeaponTier(level);
-    const baseDamage = this.getBaseWeaponDamage(level, damageBuffMultiplier);
-    return Math.round(baseDamage * tier.pelletDamageRatio);
+  public getCurrentSuitPlating(): number {
+    return this.currentSuitPlating;
   }
 
-  public getAmmoPackCost(): number {
-    return (
-      this.data.economy.ammoPackBaseCost +
-      this.data.economy.ammoPackCostStep * this.ammoPackPurchasesThisRun
-    );
-  }
-
-  public getAmmoPackPurchasesThisRun(): number {
-    return this.ammoPackPurchasesThisRun;
-  }
-
-  public buyAmmoPack(): boolean {
-    if (this.ammo >= this.data.economy.maxAmmo) {
+  public consumeSuitPlating(): boolean {
+    if (this.currentSuitPlating <= 0) {
       return false;
     }
-    const cost = this.getAmmoPackCost();
-    if (!this.spendCoins(cost)) {
-      return false;
-    }
-    this.addAmmo(this.data.economy.ammoPackAmount);
-    this.ammoPackPurchasesThisRun += 1;
+    this.currentSuitPlating -= 1;
     return true;
   }
 
-  public getBuffConfig(buffId: string): BuffConfig | undefined {
-    return this.data.buffs.find((b) => b.id === buffId);
+  public repairOneSuitPlatingOnFloorClear(): void {
+    const maxPlating = this.getMaxSuitPlating();
+    if (this.currentSuitPlating < maxPlating) {
+      this.currentSuitPlating += 1;
+    }
   }
 
-  public getActiveBuffs(): ActiveBuffState[] {
-    return this.activeBuffs.map((b) => ({ ...b }));
-  }
-
-  public getBuffStacks(buffId: string): number {
-    return this.activeBuffs.find((b) => b.id === buffId)?.stacks ?? 0;
-  }
-
-  public getBuffFloorsRemaining(buffId: string): number | null {
-    return this.activeBuffs.find((b) => b.id === buffId)?.floorsRemaining ?? null;
-  }
-
-  public getShieldStacks(): number {
-    return this.getBuffStacks('BUFF_SHIELD');
-  }
-
-  public hasSilencer(): boolean {
-    return this.getBuffStacks('BUFF_SILENCER') > 0;
-  }
-
-  public getMotorStacks(): number {
-    return this.getBuffStacks('BUFF_MOTOR');
-  }
-
-  public hasKnife(): boolean {
-    return this.getBuffStacks('BUFF_KNIFE') > 0;
+  public getWinchRadarLevel(): number {
+    return this.getUpgradeLevel('UPG_WINCH_RADAR');
   }
 
   public getEffectiveDoorCloseMs(): number {
     const eco = this.data.economy;
     return Math.max(
-      100,
-      eco.doorCloseBaseMs - this.getMotorStacks() * eco.doorMotorReductionPerStackMs,
+      eco.doorCloseMinMs,
+      eco.doorCloseBaseMs - this.getWinchRadarLevel() * eco.doorWinchReductionPerLevelMs,
     );
   }
 
-  public canPurchaseBuff(buffId: string): boolean {
-    const config = this.getBuffConfig(buffId);
-    if (!config) {
-      return false;
-    }
-    if (this.getBuffStacks(buffId) >= config.maxStack) {
-      return false;
-    }
-    return this.coins >= config.baseCost;
+  public getHasSecondChance(): boolean {
+    return this.hasSecondChance;
   }
 
-  public purchaseBuff(buffId: string): boolean {
-    const config = this.getBuffConfig(buffId);
-    if (!config || this.getBuffStacks(buffId) >= config.maxStack) {
+  public grantSecondChance(): void {
+    this.hasSecondChance = true;
+  }
+
+  public consumeSecondChance(): boolean {
+    if (!this.hasSecondChance) {
       return false;
     }
-    if (!this.spendCoins(config.baseCost)) {
-      return false;
-    }
-    this.addBuffInstance(config);
+    this.hasSecondChance = false;
     return true;
   }
 
-  public grantKnifeOffer(cost: number): boolean {
-    const config = this.getBuffConfig('BUFF_KNIFE');
-    if (!config || this.hasKnife()) {
-      return false;
-    }
-    if (cost > 0 && !this.spendCoins(cost)) {
-      return false;
-    }
-    this.addBuffInstance(config);
-    return true;
-  }
-
-  public consumeShieldStack(): boolean {
-    return this.consumeOneStack('BUFF_SHIELD');
-  }
-
-  public consumeSecondChanceKnife(): boolean {
-    return this.consumeOneStack('BUFF_KNIFE');
-  }
-
-  /**
-   * Decrements floor-scoped buffs only on real floor descent (never on Empty Slam).
-   */
-  public tickFloorBuffs(): void {
-    const remaining: ActiveBuffState[] = [];
-    for (const buff of this.activeBuffs) {
-      if (buff.floorsRemaining === null) {
-        remaining.push(buff);
-        continue;
-      }
-      const next = buff.floorsRemaining - 1;
-      if (next > 0) {
-        remaining.push({ ...buff, floorsRemaining: next });
-      }
-    }
-    this.activeBuffs = remaining;
-  }
-
-  private addBuffInstance(config: BuffConfig): void {
-    const existing = this.activeBuffs.find((b) => b.id === config.id);
-    const floorsRemaining =
-      config.durationType === 'One_Floor'
-        ? 1
-        : config.durationType === 'Three_Floors'
-          ? 3
-          : null;
-
-    if (existing) {
-      existing.stacks = Math.min(config.maxStack, existing.stacks + 1);
-      if (floorsRemaining !== null) {
-        existing.floorsRemaining = Math.max(existing.floorsRemaining ?? 0, floorsRemaining);
-      }
-      return;
-    }
-
-    this.activeBuffs.push({
-      id: config.id,
-      effectType: config.effectType,
-      stacks: 1,
-      floorsRemaining,
-    });
-  }
-
-  private consumeOneStack(buffId: string): boolean {
-    const idx = this.activeBuffs.findIndex((b) => b.id === buffId);
-    if (idx === -1) {
-      return false;
-    }
-    const buff = this.activeBuffs[idx];
-    if (!buff) {
-      return false;
-    }
-    if (buff.stacks <= 1) {
-      this.activeBuffs.splice(idx, 1);
-    } else {
-      buff.stacks -= 1;
-    }
-    return true;
+  private clampLevel(id: UpgradeId, raw: number): number {
+    const maxLevel = this.getUpgradeConfig(id).maxLevel;
+    return Math.max(0, Math.min(maxLevel, Math.floor(raw)));
   }
 }

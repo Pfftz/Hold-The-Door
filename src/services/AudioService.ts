@@ -2,16 +2,18 @@ import { PlatformService, platformService } from './PlatformService';
 
 export type SfxId =
   | 'synth_banana'
-  | 'synth_slap'
-  | 'mimic_tell'
+  | 'synth_foam'
+  | 'wall_crack'
+  | 'wall_smash'
+  | 'fuse_pull'
+  | 'stack_bank'
+  | 'knock_off'
   | 'door_slide'
   | 'door_slam'
-  | 'deflect'
   | 'pickup'
   | 'shield_block'
   | 'breach_repel'
-  | 'ui_click'
-  | 'empty_slam';
+  | 'ui_click';
 
 export class AudioService {
   private readonly platform: PlatformService;
@@ -45,10 +47,7 @@ export class AudioService {
   }
 
   public unlockOnGesture(): void {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    if (!this.platform.isAudioEnabled()) {
+    if (typeof window === 'undefined' || !this.platform.isAudioEnabled()) {
       return;
     }
     try {
@@ -97,24 +96,38 @@ export class AudioService {
 
     switch (id) {
       case 'synth_banana':
-        this.playTone(ctx, 'triangle', 420, 150, 0.08, 0.14);
+        this.playTone(ctx, 'triangle', 520, 170, 0.14, 0.14);
+        this.playTone(ctx, 'sine', 280, 620, 0.08, 0.08, 0.05);
         break;
-      case 'synth_slap':
-        this.playTone(ctx, 'sawtooth', 320, 90, 0.1, 0.16);
-        this.playTone(ctx, 'square', 680, 210, 0.05, 0.08);
+      case 'synth_foam':
+        this.playTone(ctx, 'sawtooth', 240, 80, 0.22, 0.13);
+        this.playTone(ctx, 'triangle', 760, 290, 0.18, 0.09);
         break;
-      case 'mimic_tell':
-        this.playTone(ctx, 'square', 520, 740, 0.09, 0.1);
-        this.playTone(ctx, 'square', 780, 460, 0.12, 0.08, 0.09);
+      case 'wall_crack':
+        this.playTone(ctx, 'square', 165, 58, 0.1, 0.15);
+        this.playTone(ctx, 'sawtooth', 390, 110, 0.06, 0.08, 0.03);
+        break;
+      case 'wall_smash':
+        this.playTone(ctx, 'sawtooth', 120, 28, 0.34, 0.24);
+        this.playTone(ctx, 'square', 210, 42, 0.22, 0.16, 0.02);
+        break;
+      case 'fuse_pull':
+        this.playTone(ctx, 'sawtooth', 180, 720, 0.22, 0.16);
+        this.playTone(ctx, 'triangle', 660, 990, 0.18, 0.14, 0.14);
+        break;
+      case 'stack_bank':
+        this.playTone(ctx, 'triangle', 523, 784, 0.08, 0.12);
+        this.playTone(ctx, 'triangle', 659, 1046, 0.11, 0.12, 0.07);
+        this.playTone(ctx, 'triangle', 784, 1318, 0.14, 0.12, 0.14);
+        break;
+      case 'knock_off':
+        this.playTone(ctx, 'sawtooth', 320, 95, 0.18, 0.16);
         break;
       case 'door_slide':
         this.playTone(ctx, 'sawtooth', 120, 75, 0.18, 0.09);
         break;
       case 'door_slam':
         this.playTone(ctx, 'triangle', 140, 42, 0.22, 0.22);
-        break;
-      case 'deflect':
-        this.playTone(ctx, 'sine', 960, 520, 0.07, 0.11);
         break;
       case 'pickup':
         this.playTone(ctx, 'triangle', 440, 660, 0.09, 0.12);
@@ -126,9 +139,6 @@ export class AudioService {
       case 'breach_repel':
         this.playTone(ctx, 'sawtooth', 180, 60, 0.28, 0.18);
         this.playTone(ctx, 'square', 620, 1100, 0.14, 0.12);
-        break;
-      case 'empty_slam':
-        this.playTone(ctx, 'square', 220, 120, 0.16, 0.11);
         break;
       case 'ui_click':
         this.playTone(ctx, 'sine', 620, 480, 0.045, 0.07);
@@ -190,7 +200,7 @@ export class AudioService {
     const gain = ctx.createGain();
     osc.type = mode === 'CRITICAL' ? 'sawtooth' : 'sine';
     osc.frequency.setValueAtTime(mode === 'CRITICAL' ? 68 : 54, ctx.currentTime);
-    gain.gain.setValueAtTime(mode === 'CRITICAL' ? 0.045 : 0.025, ctx.currentTime);
+    gain.gain.setValueAtTime(mode === 'CRITICAL' ? 0.04 : 0.022, ctx.currentTime);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start();
@@ -201,7 +211,7 @@ export class AudioService {
       this.footstepIntervalId = window.setInterval(() => {
         const activeCtx = this.getActiveContext();
         if (activeCtx) {
-          this.playTone(activeCtx, 'triangle', 95, 38, 0.14, 0.12);
+          this.playTone(activeCtx, 'triangle', 92, 36, 0.14, 0.11);
         }
       }, 650);
     }

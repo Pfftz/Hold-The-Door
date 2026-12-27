@@ -4,13 +4,10 @@ export interface RewardHandler {
   requestReward(type: RewardType): Promise<boolean>;
 }
 
-/**
- * Decoupled reward service for standalone MVP play (coins/streak).
- * Future platform ad SDK hooks can replace the adapter without touching scenes.
- */
+// Standalone MVP reward adapter using coins and clean-sweep streaks.
 export class RewardService implements RewardHandler {
   public async requestReward(type: RewardType): Promise<boolean> {
-    if (type === 'INFINITY_AMMO') {
+    if (type === 'BONUS_COINS') {
       return true;
     }
     return true;

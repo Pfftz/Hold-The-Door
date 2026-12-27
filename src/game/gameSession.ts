@@ -1,70 +1,67 @@
 import { GAME_DATA } from '../data';
-import { FloorStateMachine } from '../systems/FloorStateMachine';
-import { platformService } from '../services/PlatformService';
+import { ExtractionStateMachine } from '../systems/ExtractionStateMachine';
 import { audioService } from '../services/AudioService';
 import { eventBus, type HudSnapshot } from '../services/EventBus';
+import { platformService } from '../services/PlatformService';
 
-export const gameSession = new FloorStateMachine(GAME_DATA, {
+export const gameSession = new ExtractionStateMachine(GAME_DATA, {
   startFloor: GAME_DATA.economy.startFloor,
-  targetVictoryFloor: GAME_DATA.economy.milestoneVictoryFloor,
+  targetVictoryFloor: GAME_DATA.economy.phaseAVictoryFloor,
 });
 
 export function wireGameSessionCallbacks(): void {
   gameSession.setCallbacks({
-    onThreatEvents: (events) => {
-      const threat = gameSession.getThreat();
-      if (events.includes('THREAT_WARNING')) {
-        audioService.setThreatMode('WARNING');
-        eventBus.emit('THREAT_WARNING', { threat });
-      }
-      if (events.includes('THREAT_CRITICAL')) {
-        audioService.setThreatMode('CRITICAL');
-        eventBus.emit('THREAT_CRITICAL', { threat });
-      }
-      if (events.includes('THREAT_MAX')) {
-        audioService.setThreatMode('CRITICAL');
-        eventBus.emit('THREAT_MAX', { threat });
-        eventBus.emit('BANNER_MESSAGE', {
-          text: 'THREAT 100%: STALKER INBOUND! CLOSE DOOR!',
-          tone: 'DANGER',
-        });
-      }
-    },
-    onEntityRescued: (entity) => {
+    onNpcPickedUp: (npc) => {
       audioService.playSfx('pickup');
-      const label =
-        entity.role === 'NPC_Ammo'
-          ? `+${entity.ammoReward} AMMO  +${entity.coinReward}c`
-          : entity.role === 'NPC_Treasure'
-            ? `INF AMMO 10s! +${entity.coinReward}c`
-            : `RESCUED +${entity.coinReward}c`;
-      eventBus.emit('BANNER_MESSAGE', { text: label, tone: 'REWARD' });
-    },
-    onEntityLeftBehind: () => {
+      const label = npc.isGolden
+        ? `GOLDEN VIP +${npc.coinReward}c BASE!`
+        : `+${npc.displayName.toUpperCase()} STACKED`;
       eventBus.emit('BANNER_MESSAGE', {
-        text: 'LEFT BEHIND: STREAK RESET',
+        text: label,
+        tone: npc.isGolden ? 'REWARD' : 'INFO',
+      });
+    },
+    onChestCollected: (chest) => {
+      audioService.playSfx('stack_bank');
+      eventBus.emit('BANNER_MESSAGE', {
+        text: `VAULT CHEST +${chest.coinReward}c`,
+        tone: 'REWARD',
+      });
+    },
+    onFusePulled: () => {
+      audioService.playSfx('fuse_pull');
+      audioService.setThreatMode('CRITICAL');
+      eventBus.emit('BANNER_MESSAGE', {
+        text: 'FUSE PULLED! LIFT OPEN & TYRANT AWAKE!',
+        tone: 'DANGER',
+      });
+    },
+    onStackBanked: (count, payout, multiplier) => {
+      audioService.playSfx('stack_bank');
+      eventBus.emit('STACK_BANKED', { count, payout, multiplier });
+      eventBus.emit('BANNER_MESSAGE', {
+        text: `BANKED ${count} (${multiplier.toFixed(1)}x) = +${payout}c`,
+        tone: 'REWARD',
+      });
+    },
+    onSuitPlatingAbsorbed: (remainingPlating) => {
+      audioService.playSfx('shield_block');
+      eventBus.emit('BANNER_MESSAGE', {
+        text: `PLATING ABSORBED HIT! STACK SAFE (${remainingPlating} left)`,
         tone: 'WARN',
       });
     },
-    onFloorSettled: (summary) => {
-      audioService.setThreatMode('OFF');
-      if (summary.emptySlam) {
-        audioService.playSfx('empty_slam');
-        eventBus.emit('BANNER_MESSAGE', {
-          text: summary.bannerText ?? 'EMPTY SLAM: SHOP LOCKED',
-          tone: 'DANGER',
-        });
-        return;
-      }
-      audioService.playSfx('door_slam');
-      if (summary.bannerText) {
-        eventBus.emit('BANNER_MESSAGE', { text: summary.bannerText, tone: 'REWARD' });
-      }
+    onTopNpcKnockedOff: (displayName) => {
+      audioService.playSfx('knock_off');
+      eventBus.emit('BANNER_MESSAGE', {
+        text: `${displayName.toUpperCase()} KNOCKED OFF!`,
+        tone: 'DANGER',
+      });
     },
-    onBreachRepelledByKnife: () => {
+    onSecondChanceUsed: () => {
       audioService.playSfx('breach_repel');
       eventBus.emit('BANNER_MESSAGE', {
-        text: 'KNIFE REPEL! MONSTERS FROZEN',
+        text: 'SECOND CHANCE! TYRANT STAGGERED',
         tone: 'WARN',
       });
     },
@@ -74,15 +71,41 @@ export function wireGameSessionCallbacks(): void {
       eventBus.emit('REVIVE_MODAL_REQUESTED', {
         coins: gameSession.economy.getCoins(),
         reviveCoinCost: GAME_DATA.economy.reviveCoinCost,
-        perfectFloorStreak: gameSession.getPerfectFloorStreak(),
-        reviveStreakCost: GAME_DATA.economy.reviveStreakCost,
+        cleanSweepStreak: gameSession.getCleanSweepStreak(),
+        reviveSweepStreakCost: GAME_DATA.economy.reviveSweepStreakCost,
       });
     },
-    onInfinityAmmoTriggered: (durationSec) => {
+    onWallTelegraphBeat: (col, row, beat) => {
+      audioService.playSfx('wall_crack');
+      eventBus.emit('WALL_TELEGRAPH_BEAT', { col, row, beat });
+    },
+    onWallBreached: (col, row, x, z) => {
+      audioService.playSfx('wall_smash');
+      eventBus.emit('WALL_BREACHED', { col, row, x, z });
       eventBus.emit('BANNER_MESSAGE', {
-        text: `INFINITY AMMO ACTIVE (${durationSec}s)`,
-        tone: 'REWARD',
+        text: 'WALL SMASHED! NEW SHORTCUT',
+        tone: 'DANGER',
       });
+    },
+    onToolFired: (evt) => {
+      audioService.playSfx(evt.toolId === 'TOOL_FOAM' ? 'synth_foam' : 'synth_banana');
+      eventBus.emit('TOOL_FIRED', {
+        toolId: evt.toolId,
+        fromX: evt.fromX,
+        fromZ: evt.fromZ,
+        toX: evt.toX,
+        toZ: evt.toZ,
+      });
+    },
+    onFloorSettled: (summary) => {
+      audioService.setThreatMode('OFF');
+      audioService.playSfx('door_slam');
+      if (summary.cleanSweep) {
+        eventBus.emit('BANNER_MESSAGE', {
+          text: `CLEAN SWEEP +${summary.bonusCoins}c!${summary.repairedPlating ? ' (+1 PLATE)' : ''}`,
+          tone: 'REWARD',
+        });
+      }
     },
     onAutoSave: (save) => {
       void platformService.saveActiveRun(save);
@@ -94,16 +117,16 @@ export function wireGameSessionCallbacks(): void {
       audioService.setThreatMode('OFF');
       const finalScore = gameSession.economy.getTotalCoinsEarned();
       void platformService.clearActiveRun(finalScore).then(() => {
-        const tier = gameSession.economy.getWeaponTier();
+        const tier = gameSession.economy.getActiveToolTier();
         eventBus.emit('RUN_ENDED', {
           result,
           floorsCleared: gameSession.getFloorsCleared(),
-          totalRescued: gameSession.getTotalRescued(),
-          emptySlamCount: gameSession.getEmptySlamCount(),
+          totalBankedNpcs: gameSession.getTotalBankedNpcs(),
+          cleanSweeps: gameSession.getCleanSweepsTotal(),
           coins: gameSession.economy.getCoins(),
           totalCoinsEarned: finalScore,
-          weaponName: tier.name,
-          weaponLevel: gameSession.economy.getWeaponLevel(),
+          toolName: tier.name,
+          toolLevel: gameSession.economy.getToolLevel(),
           bestScore: platformService.getCachedEnvelope().bestScore,
         });
       });
@@ -112,37 +135,40 @@ export function wireGameSessionCallbacks(): void {
 }
 
 export function buildHudSnapshot(): HudSnapshot {
-  const state = gameSession.getState();
-  const bracket = gameSession.getBracketForFloor();
-  const tier = gameSession.economy.getWeaponTier();
+  const eco = gameSession.economy;
+  const tier = eco.getActiveToolTier();
+  const stackCount = gameSession.stack.getCount();
+  const tyrantDistTiles = Math.hypot(
+    gameSession.tyrant.x - gameSession.playerX,
+    gameSession.tyrant.z - gameSession.playerZ,
+  );
   return {
-    state,
+    state: gameSession.getState(),
     floor: gameSession.getCurrentFloor(),
-    bracketName: bracket.bracketName,
-    threat: gameSession.getThreat(),
-    ammo: gameSession.economy.getAmmo(),
-    maxAmmo: gameSession.economy.getMaxAmmo(),
-    infinityAmmoSec: gameSession.economy.getInfinityAmmoRemainingSec(),
-    coins: gameSession.economy.getCoins(),
-    weaponLevel: gameSession.economy.getWeaponLevel(),
-    weaponName: tier.name,
-    pelletDamage: gameSession.economy.getPelletDamage(),
-    killBountyMult: gameSession.threat.getKillBountyMultiplier(),
-    shieldStacks: gameSession.economy.getShieldStacks(),
-    silencerFloors: gameSession.economy.getBuffFloorsRemaining('BUFF_SILENCER'),
-    motorStacks: gameSession.economy.getMotorStacks(),
-    hasKnife: gameSession.economy.hasKnife(),
-    doorCloseMs: gameSession.economy.getEffectiveDoorCloseMs(),
-    perfectFloorStreak: gameSession.getPerfectFloorStreak(),
-    emptySlamStreak: gameSession.getEmptySlamStreak(),
-    rescuedThisFloor: gameSession.getRescuedRealNpcsOnFloor(),
-    totalRescued: gameSession.getTotalRescued(),
-    pendingSpawns: gameSession.spawnDirector.getPendingSpawns().length,
-    rushSec: bracket.unkillableRushSec,
-    closeEnabled:
-      state === 'PHASE_1_RESCUE' ||
-      state === 'PHASE_2_PUSH_LUCK' ||
-      state === 'PHASE_3_UNKILLABLE_RUSH',
+    targetVictoryFloor: gameSession.getTargetVictoryFloor(),
+    bracketName: gameSession.getBracketForFloor().bracketName,
+    coins: eco.getCoins(),
+    stackCount,
+    carryCap: eco.getCarryCap(),
+    stackMultiplier: gameSession.stack.getPayoutMultiplier(stackCount),
+    stackBaseCoins: gameSession.stack.getBaseCoins(),
+    suitPlating: eco.getCurrentSuitPlating(),
+    maxSuitPlating: eco.getMaxSuitPlating(),
+    hasSecondChance: eco.getHasSecondChance(),
+    toolName: tier.name,
+    toolLevel: eco.getToolLevel(),
+    toolCooldownSec: gameSession.tool.getCooldownRemainingSec(),
+    toolReady: gameSession.tool.isReady(),
+    fuseUnlocked: gameSession.isFuseUnlocked(),
+    onElevatorPad: gameSession.isPlayerOnElevatorPad(),
+    closeEnabled: gameSession.canCloseDoor(),
+    doorCloseMs: eco.getEffectiveDoorCloseMs(),
+    bankedNpcsThisFloor: gameSession.getBankedNpcsThisFloor(),
+    totalRealNpcsOnFloor: gameSession.getTotalRealNpcsOnFloor(),
+    cleanSweepStreak: gameSession.getCleanSweepStreak(),
+    tyrantState: gameSession.tyrant.state,
+    tyrantDistTiles,
+    alarmSpeedMult: gameSession.tyrant.getAlarmSpeedMult(),
     paused: platformService.isPaused(),
   };
 }

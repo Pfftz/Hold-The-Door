@@ -1,188 +1,201 @@
-export type SpawnPhase = 'PHASE_1_RESCUE' | 'PHASE_2_PUSH_LUCK' | 'PHASE_3_UNKILLABLE_RUSH';
+export type TileType =
+  | 'SOLID_CONCRETE'
+  | 'DRYWALL'
+  | 'DRYWALL_RUBBLE'
+  | 'GLASS_WALL'
+  | 'FLOOR'
+  | 'ELEVATOR_PAD'
+  | 'DOOR_GATE'
+  | 'HAZARD_FIRE'
+  | 'HAZARD_STEAM';
 
-export type FloorState =
-  | 'DOOR_OPENING'
-  | 'PHASE_1_RESCUE'
-  | 'PHASE_2_PUSH_LUCK'
-  | 'PHASE_3_UNKILLABLE_RUSH'
+export type WalkActor = 'PLAYER' | 'TYRANT';
+
+export type ExtractionState =
+  | 'ELEVATOR_ARRIVING'
+  | 'EXPLORING_LOCKED'
+  | 'EXTRACTION_UNLOCKED'
   | 'DOOR_CLOSING'
   | 'SHOP_TRANSITION'
   | 'BREACH_CRITICAL'
   | 'VICTORY'
   | 'GAME_OVER';
 
-export type CloseReason = 'PLAYER' | 'REPEL_FORCED';
+export type TyrantState =
+  | 'DORMANT_PATROL'
+  | 'PURSUING'
+  | 'WALL_TELEGRAPH'
+  | 'STAGGERED'
+  | 'SWIPE_RECOVERY';
 
-export type LaneIndex = -1 | 0 | 1;
-
-export type RewardType = 'KNIFE' | 'REVIVE' | 'INFINITY_AMMO';
-
-export type StandardEntityRole = 'NPC_Normal' | 'NPC_Ammo' | 'NPC_Treasure' | 'Monster_Shoot';
-
-export type EntityRole = StandardEntityRole | 'Monster_Unkillable';
-
-export type WeaponBehavior = 'Single_Slow' | 'Spread_3';
-
-export type BuffEffectType =
-  | 'NPC_Shield'
-  | 'Noise_Suppressor'
-  | 'Door_Motor_Boost'
-  | 'Second_Chance';
-
-export type BuffDurationType = 'One_Floor' | 'Three_Floors' | 'Full_Run' | 'Consumable';
+export type RewardType = 'REVIVE' | 'SECOND_CHANCE' | 'BONUS_COINS';
 
 export type PauseReason = 'PLATFORM' | 'MODAL' | 'USER';
 
-interface BaseEntityConfig {
+export type UpgradeId =
+  | 'UPG_SPEED'
+  | 'UPG_CARRY'
+  | 'UPG_TOOL'
+  | 'UPG_SHIELD'
+  | 'UPG_WINCH_RADAR';
+
+export type NpcRole = 'NPC_Normal' | 'NPC_Golden' | 'NPC_Mimic';
+
+export interface Vec2 {
+  x: number;
+  z: number;
+}
+
+export interface GridCell {
+  col: number;
+  row: number;
+}
+
+export interface NpcEntityConfig {
   id: string;
   displayName: string;
-  spawnPhases: SpawnPhase[];
-  isDisguised: boolean;
-  microTell: string | null;
-  microTellDurationMs: number | null;
-  revealProgress: number | null;
-  baseHp: number;
+  role: NpcRole;
   coinReward: number;
-  ammoReward: number;
-  triggerRewardType: 'INFINITY_AMMO' | null;
+  stackWeight: number;
+  isGolden: boolean;
+  isMimic: boolean;
+  mimicTellDelaySec: number | null;
+  mimicTellDurationSec: number | null;
   unlockFloor: number;
-  assetKey: string;
+  colorHex: string;
 }
 
-export interface StandardEntityConfig extends BaseEntityConfig {
-  role: StandardEntityRole;
-  moveSpeed: number;
-  revealedMoveSpeed?: number;
-  enragedMoveSpeed?: number;
-}
-
-export interface UnkillableEntityConfig extends BaseEntityConfig {
-  role: 'Monster_Unkillable';
-}
-
-export type EntityConfig = StandardEntityConfig | UnkillableEntityConfig;
-
-export interface WeaponConfig {
-  tierLevel: number;
-  name: string;
-  projectileBehavior: WeaponBehavior;
-  tierMultiplier: number;
-  fireRateMs: number;
-  noisePerShot: number;
-  projectileSpeedPxPerSec: number;
-  pelletAnglesDeg: number[];
-  pelletDamageRatio: number;
-  sfxKey: string;
-  shopWarningNote: string | null;
-}
-
-export interface BuffConfig {
+export interface TyrantEntityConfig {
   id: string;
-  effectType: BuffEffectType;
-  baseCost: number;
-  bracketOfferCost: number | null;
-  durationType: BuffDurationType;
-  maxStack: number;
+  displayName: string;
+  role: 'Monster_Tyrant';
+  baseSpeedTilesPerSec: number;
+  alarmMaxSpeedMult: number;
+  alarmRampDurationSec: number;
+  wallTelegraphSec: number;
+  shortcutSavingsTiles: number;
+  swipeRangeTiles: number;
+  swipeRecoverySec: number;
+  unlockFloor: number;
+  colorHex: string;
+  eyeGlowHex: string;
+}
+
+export type EntityConfig = NpcEntityConfig | TyrantEntityConfig;
+
+export interface ToolConfig {
+  tierLevel: number;
+  id: string;
+  name: string;
+  baseCooldownMs: number;
+  cooldownStepMs: number;
+  minCooldownMs: number;
+  baseTriggerRadiusTiles: number;
+  radiusStepTiles: number;
+  staggerDurationSec: number;
+  postStaggerSlowMult: number;
+  postStaggerSlowSec: number;
+  knockbackTiles: number;
+  clearsHazards: boolean;
+  sfxKey: string;
+  description: string;
+}
+
+export interface UpgradeConfig {
+  id: UpgradeId;
+  displayName: string;
+  effectType: string;
+  maxLevel: number;
+  perLevelBonus: number;
+  unit: string;
+  summary: string;
 }
 
 export interface FloorBracketConfig {
+  bracketId: string;
   bracketName: string;
   floorStart: number;
   floorEnd: number;
+  gridSize: number;
+  roomCountMin: number;
+  roomCountMax: number;
+  normalNpcCount: number;
+  goldenNpcCount: number;
+  vaultChestCount: number;
+  hazardPocketCount: number;
+  mimicChancePct: number;
+  tyrantSpeedMult: number;
+  drywallBreakRatio: number;
   allowedEntityIds: string[];
-  threatPerSec: number;
-  waveIntervalSec: number;
-  chaseLeadSec: number;
-  disguiseChancePct: number;
-  unkillableRushSec: number;
-  enemyHpMultiplier: number;
-}
-
-export interface KillBountyBand {
-  minThreat: number;
-  multiplier: number;
-}
-
-export interface CorridorGeometryConfig {
-  vanishingPointX: number;
-  vanishingPointY: number;
-  doorThresholdY: number;
-  muzzleOriginX: number;
-  muzzleOriginY: number;
-  vanishingLaneSpacingPx: number;
-  nearLaneSpacingPx: number;
-  monsterHitboxWidthMult: number;
-  npcFriendlyFireHitboxWidthMult: number;
-  minFarMonsterHitboxPx: number;
-  maxLaneHitboxCoverageRatio: number;
 }
 
 export interface EconomyConfig {
   startFloor: number;
-  milestoneVictoryFloor: number;
+  phaseAVictoryFloor: number;
   fullGameVictoryFloor: number;
-  maxAmmo: number;
-  mercyAmmoThresholdRatio: number;
-  mercyAmmoGuaranteeChance: number;
-  ammoPackBaseCost: number;
-  ammoPackCostStep: number;
-  ammoPackAmount: number;
+  maxSaveBytes: number;
+  baseMoveSpeedTilesPerSec: number;
+  playerRadiusTiles: number;
+  npcPickupRadiusTiles: number;
+  fusePullRadiusTiles: number;
+  fusePullDurationSec: number;
+  baseCarryCap: number;
+  stackMultipliers: number[];
+  carrySpeedPenaltyPerNpc: number;
+  maxCarrySpeedPenalty: number;
+  baseNoiseRadiusTiles: number;
+  noiseRadiusPerCarriedNpc: number;
   upgradeCostBase: number;
   upgradeCostLinear: number;
   upgradeCostQuad: number;
-  perfectFloorBonusCoins: number;
-  abandonedNpcMinProgress: number;
-  npcStopSpawnThreatPct: number;
-  emptySlamThreatPenaltyStep: number;
-  emptySlamMaxStartThreat: number;
-  doorOpenDurationMs: number;
+  cleanSweepBonusCoins: number;
+  vaultChestCoins: number;
+  mimicExposeBonusCoins: number;
+  swipeIFramesSec: number;
+  swipeAdrenalineBoostMult: number;
+  swipeAdrenalineDurationSec: number;
+  tyrantTelegraphSec: number;
+  offscreenLeadInSec: number;
+  elevatorArriveDurationMs: number;
   doorCloseBaseMs: number;
-  doorMotorReductionPerStackMs: number;
-  npcBuzzerRescueMaxDoorRatio: number;
-  silencerNoiseMultiplier: number;
-  infinityAmmoDurationSec: number;
-  knifeFreeStreakThreshold: number;
+  doorWinchReductionPerLevelMs: number;
+  doorCloseMinMs: number;
+  secondChanceOfferCost: number;
+  secondChanceFreeSweepStreak: number;
   reviveCoinCost: number;
-  reviveStreakCost: number;
+  reviveSweepStreakCost: number;
   reviveMaxPerRun: number;
-  repelPushbackProgress: number;
-  killBountyMultipliers: KillBountyBand[];
-  closeCallMonsterProgress: number;
-  closeCallBonusCoins: number;
-  hairsBreadthUnkillableProgress: number;
-  hairsBreadthBonusCoins: number;
-  corridorGeometry: CorridorGeometryConfig;
-}
-
-export interface ActiveBuffState {
-  id: string;
-  effectType: BuffEffectType;
-  stacks: number;
-  floorsRemaining: number | null;
+  joystickDeadzonePx: number;
+  joystickMaxRadiusPx: number;
+  maxRubblePool: number;
+  maxActivePointLights: number;
 }
 
 export interface RunSaveData {
-  schemaVersion: 2;
+  schemaVersion: 3;
   currentFloor: number;
   coins: number;
-  ammo: number;
-  weaponLevel: number;
-  activeBuffs: ActiveBuffState[];
-  perfectFloorStreak: number;
-  emptySlamStreak: number;
-  emptySlamCount: number;
-  totalRescued: number;
+  bestCoins: number;
   totalCoinsEarned: number;
   floorsCleared: number;
-  ammoPackPurchasesThisRun: number;
+  upgradeSpeed: number;
+  upgradeCarry: number;
+  upgradeTool: number;
+  upgradeShield: number;
+  upgradeWinchRadar: number;
+  currentSuitPlating: number;
+  hasSecondChance: boolean;
   reviveUsedThisRun: boolean;
-  offeredBracketIds: string[];
-  pendingBracketOfferId: 'KNIFE' | null;
+  cleanSweepStreak: number;
+  cleanSweepsTotal: number;
+  totalBankedNpcs: number;
+  offeredBracketTwoOffer: boolean;
+  pendingBracketOffer: boolean;
   pendingShop: boolean;
 }
 
 export interface PersistedEnvelope {
-  schemaVersion: 2;
+  schemaVersion: 3;
   activeRun: RunSaveData | null;
   bestScore: number;
 }

@@ -6,25 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Changed (Spec v3 Gameplay Pivot Locked in Docs; Awaiting Phase A Confirmation)
+### Added (Spec v3 Phase A Playtest Gate: Floors 10 down to 6)
 
-- Pivoted `docs/SPEC.md`, `BRAIN.md`, `AGENTS.md`, and `llms.txt` from the v2 stationary gallery shooter to a **Slanted Top-Down 3D Arcade-Idle Mascot-Horror Floor Extraction** design powered by Phaser `4.3.0` built-in `World3D` (`WebGL` guarded).
-- Rescoped tower descent from `50` short floors to **10 spacious multi-room floors** (`Floor 10` Penthouse down to `Floor 1` Grand Lobby; `28x28` tiles in Bracket 1, `30x30` tiles in Bracket 2) tuned for Gen Alpha YouTube Playables sessions.
-- Specified 3-Ring anti-skip extraction loop with glowing yellow floor cable leading to the mandatory Ring 2 Elevator Fuse, **Physical Vertical Shoulder Stacking** (`1.0x / 1.5x / 2.5x / 4.0x`, `-5%/NPC` drag cap `-15%`, noise ring, non-fatal swipe knock-off), **Wall-Smashing Tyrant** (`1.0s` 3-beat drywall telegraph -> permanent `DRYWALL_RUBBLE` shortcuts), evolving auto-tools (Tier 0 `Banana Launcher` -> Tier 10 `Super Foam Blower` at `845c`), and 5 Arcade-Idle upgrades (`cost(n) = 20 + 8n + n^2`).
-- Split implementation into **Phase A** (`Floors 10-6` core fun playtest gate) and **Phase B** (`Floors 5-1` fire/steam hazard pockets + Impostor-on-Your-Back `DROP [Q]`). Zero `src/` or `tests/` changes made yet pending user confirmation.
+- Applied 3 locked Spec v3 adjustments: Suit Plating absorbs Tyrant swipes FIRST (preserving carried stack & multiplier), `ELEVATOR_PAD` / `DOOR_GATE` are strictly non-walkable for the Tyrant with immediate swipe lock on `DOOR_CLOSING`, and `"Hold The Door!"` is used exclusively in all player-facing UI.
+- Replaced v2 gallery modules with Spec v3 SSOT JSON tables (`entities.json`, `tools.json`, `upgrades.json`, `floor_pacing.json`, `economy.json`), `RunSaveData` (`schemaVersion: 3`, `<= 2048B` UTF-8 check in `PlatformService`), and 7 pure-TS controllers (`GridCollisionSystem`, `FloorBlueprintGenerator`, `EconomyManager`, `ShoulderStackSystem`, `TyrantAiSystem`, `AutoToolSystem`, `ExtractionStateMachine`).
+- Implemented Phaser `4.3.0` `World3D` slanted floor diorama (`ElevatorScene.ts`, `World3DAssets.ts`, `RubblePool3D.ts`) with WebGL guard & Canvas fallback notice, cutaway south/interior walls, glowing yellow-to-green Fuse cable, vertical shoulder stacking, `1.0s` 3-beat Wall-Smashing Tyrant with permanent `DRYWALL_RUBBLE` shortcuts, Tier 0 `Banana Launcher` auto-stagger, drag-anywhere virtual joystick, and edge chevrons.
+- Updated `MenuScene`, `HudScene`, and `ShopScene` for the 5 Arcade-Idle upgrades (`cost(n) = 20 + 8n + n^2`, `845c` Lv0->10), `STACK`, `PLATE`, `CLOSE [E]` dead-zone, and `DEV QA` jump/warp tools.
+- Fixed live-playtest layout issues: raised `CLOSE [E]` / `PULL FUSE` button clear of expanded `DEV QA` strip (`y = 1038`), added outer foundation apron plane south of the elevator cab, removed `#game-container` flex double-offset centering, and softened `ELEVATOR_PAD` glow tint.
+- Verified with 15 passing Vitest unit tests, `tsc --noEmit`, `npm run build`, Antislop zero-dash / zero-`FLOOR 50` UI / WCAG AA contrast audits, and live browser smoke test (`0` console errors).
 
-### Planned (Milestone 2)
+### Planned (Phase B & Milestone 2)
 
-- Final Brainrot Mascot-Horror `DESIGN.md`, custom 3D/billboard textures, optional recorded audio assets, and verification inside the official YouTube Playables SDK Test Suite.
+- Phase B (`Floors 5` to `1`): `30x30` blueprints with localized fire/steam hazard pockets cleared by Tier 10 `Super Foam Blower`, `NPC_MIMIC_01` Impostor-on-Your-Back (`DROP [Q]`), and `Floor 1` Grand Lobby victory.
+- Milestone 2: Final Brainrot Mascot-Horror `DESIGN.md`, custom 3D/billboard textures, optional recorded audio assets, and official YouTube Playables SDK Test Suite verification.
 
-## [0.1.0] - 2026-12-27 (Milestone 1: Tactical Greybox Vertical Slice, Spec v2 Baseline)
+## [0.1.0] - 2026-12-27 (Milestone 1: Spec v2 Stationary Gallery Baseline)
 
 ### Added
 
-- Bootstrapped Git repository, `.gitignore` (excluding `.env`, build outputs, `graphify-out/`, `.graphify/`, and `.agents/skills/`), RTK Antigravity rules, root agent context docs (`AGENTS.md`, `BRAIN.md`, `CHANGELOG.md`, `llms.txt`), and reconciled `docs/SPEC.md` (Spec v2 after 7-lens `egm-brainstorm` review).
-- Scaffolded Phaser `4.3.0` (Beam WebGL renderer, native context-loss recovery, SDF shapes, 33 bundled Phaser 4 skills copied to local `.agents/skills/`), Vite `6` (`base: './'`, `phaser` manual chunk), strict TypeScript `5.8`, and Vitest `3` (ESLint v9 omitted by author decision).
-- Implemented SSOT JSON tables (`entities.json`, `weapons.json`, `buffs.json`, `floor_pacing.json`, `economy.json`), runtime validator (`src/data/index.ts`), and strict discriminated-union TypeScript contracts + `RunSaveData` v2 (`src/types/schema.ts`).
-- Implemented pure-TS game logic systems with 19 passing Vitest unit tests: `CorridorProjection`, `ThreatSystem`, `EconomyManager`, `SpawnDirector`, and `FloorStateMachine`.
-- Implemented platform, audio, reward, and event services (`PlatformService` with YouTube Playables `game_api/v1` + `IN_PLAYABLES_ENV` detection, `loadData` barrier, pause-reason stack, `LocalMockAdapter`; procedural `AudioService` WebAudio synth with lazy gesture unlock and muted visual parity; `RewardService`; typed `EventBus`).
-- Implemented pooled Phaser 4 entity containers (`BaseEntity`, `NpcEntity`, `MonsterEntity`, `Projectile`) and all 6 scenes (`BootScene`, `PreloadScene`, `MenuScene`, 4-layer `ElevatorScene`, `HudScene` with `CLOSE [E]` dead-zone & DEV QA strip, `ShopScene` with `41 -> 40` Knife offer & escalating ammo packs).
-- Verified `tsc --noEmit`, `npm run build` (`1.95 MiB` dist), WCAG AA contrast checks (`8.02:1` to `18.81:1`), live browser click-through (`0` console errors), and fixed `DEV QA` panel spacing plus `ShopScene` sublabel display.
+- Bootstrapped Git repository, `.gitignore`, RTK Antigravity rules, root agent docs, and Phaser `4.3.0` + Vite `6` + strict TypeScript `5.8` + Vitest `3` stack (ESLint v9 omitted).
+- Implemented initial YouTube Playables `PlatformService`, procedural `AudioService`, `RewardService`, typed `EventBus`, and `uiHelpers` SDF button system (reused ~40% in Spec v3).

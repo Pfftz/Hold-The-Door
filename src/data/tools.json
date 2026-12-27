@@ -1,0 +1,36 @@
+[
+  {
+    "tierLevel": 0,
+    "id": "TOOL_BANANA",
+    "name": "Banana Launcher",
+    "baseCooldownMs": 4200,
+    "cooldownStepMs": 180,
+    "minCooldownMs": 2400,
+    "baseTriggerRadiusTiles": 3.5,
+    "radiusStepTiles": 0.15,
+    "staggerDurationSec": 1.5,
+    "postStaggerSlowMult": 0.6,
+    "postStaggerSlowSec": 0.5,
+    "knockbackTiles": 0,
+    "clearsHazards": false,
+    "sfxKey": "synth_banana",
+    "description": "Auto-drops slippery bananas that stagger the Tyrant for 1.5s."
+  },
+  {
+    "tierLevel": 10,
+    "id": "TOOL_FOAM",
+    "name": "Super Foam Blower",
+    "baseCooldownMs": 2200,
+    "cooldownStepMs": 80,
+    "minCooldownMs": 1800,
+    "baseTriggerRadiusTiles": 4.8,
+    "radiusStepTiles": 0.15,
+    "staggerDurationSec": 1.7,
+    "postStaggerSlowMult": 0.55,
+    "postStaggerSlowSec": 0.6,
+    "knockbackTiles": 1.1,
+    "clearsHazards": true,
+    "sfxKey": "synth_foam",
+    "description": "Staggers + knocks back the Tyrant AND clears fire/steam hazard pockets."
+  }
+]

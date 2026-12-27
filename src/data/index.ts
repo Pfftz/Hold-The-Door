@@ -1,31 +1,40 @@
 import entitiesRaw from './entities.json';
-import weaponsRaw from './weapons.json';
-import buffsRaw from './buffs.json';
+import toolsRaw from './tools.json';
+import upgradesRaw from './upgrades.json';
 import floorPacingRaw from './floor_pacing.json';
 import economyRaw from './economy.json';
 import type {
-  BuffConfig,
   EconomyConfig,
   EntityConfig,
   FloorBracketConfig,
-  WeaponConfig,
+  ToolConfig,
+  UpgradeConfig,
+  UpgradeId,
 } from '../types/schema';
 
 export interface GameDataBundle {
   entities: EntityConfig[];
-  weapons: WeaponConfig[];
-  buffs: BuffConfig[];
+  tools: ToolConfig[];
+  upgrades: UpgradeConfig[];
   floorPacing: FloorBracketConfig[];
   economy: EconomyConfig;
 }
 
 export const GAME_DATA: GameDataBundle = {
   entities: entitiesRaw as EntityConfig[],
-  weapons: weaponsRaw as WeaponConfig[],
-  buffs: buffsRaw as BuffConfig[],
+  tools: toolsRaw as ToolConfig[],
+  upgrades: upgradesRaw as UpgradeConfig[],
   floorPacing: floorPacingRaw as FloorBracketConfig[],
   economy: economyRaw as EconomyConfig,
 };
+
+const REQUIRED_UPGRADES: readonly UpgradeId[] = [
+  'UPG_SPEED',
+  'UPG_CARRY',
+  'UPG_TOOL',
+  'UPG_SHIELD',
+  'UPG_WINCH_RADAR',
+];
 
 export function validateGameData(data: GameDataBundle = GAME_DATA): string[] {
   const errors: string[] = [];
@@ -33,31 +42,42 @@ export function validateGameData(data: GameDataBundle = GAME_DATA): string[] {
 
   for (const entity of data.entities) {
     entityMap.set(entity.id, entity);
-    if (entity.role === 'Monster_Unkillable' && 'moveSpeed' in entity) {
-      errors.push(`${entity.id} must not define static moveSpeed.`);
-    }
   }
 
   for (const bracket of data.floorPacing) {
-    if (bracket.unkillableRushSec <= 0) {
-      errors.push(`Bracket ${bracket.bracketName} must have unkillableRushSec > 0.`);
+    if (bracket.gridSize < 20) {
+      errors.push(`Bracket ${bracket.bracketId} gridSize must be >= 20.`);
     }
     for (const id of bracket.allowedEntityIds) {
       const entity = entityMap.get(id);
       if (!entity) {
-        errors.push(`Bracket ${bracket.bracketName} references unknown entity ${id}.`);
+        errors.push(`Bracket ${bracket.bracketId} references unknown entity ${id}.`);
         continue;
       }
       if (entity.unlockFloor < bracket.floorEnd) {
         errors.push(
-          `Entity ${id} (unlockFloor=${entity.unlockFloor}) is listed in ${bracket.bracketName} (${bracket.floorStart}-${bracket.floorEnd}).`,
+          `Entity ${id} (unlockFloor=${entity.unlockFloor}) cannot appear in ${bracket.bracketId}.`,
         );
       }
     }
   }
 
-  if (data.economy.corridorGeometry.vanishingLaneSpacingPx < 68) {
-    errors.push('corridorGeometry.vanishingLaneSpacingPx must be >= 68.');
+  if (!data.tools.some((t) => t.tierLevel === 0)) {
+    errors.push('tools.json must define a tierLevel 0 starter tool.');
+  }
+
+  for (const upgId of REQUIRED_UPGRADES) {
+    if (!data.upgrades.some((u) => u.id === upgId)) {
+      errors.push(`upgrades.json missing required upgrade ${upgId}.`);
+    }
+  }
+
+  if (data.economy.maxSaveBytes > 2048) {
+    errors.push('economy.maxSaveBytes must be <= 2048 for YouTube Playables compliance.');
+  }
+
+  if (data.economy.startFloor <= data.economy.phaseAVictoryFloor) {
+    errors.push('economy.startFloor must be > economy.phaseAVictoryFloor.');
   }
 
   return errors;

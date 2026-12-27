@@ -1,39 +1,36 @@
 [
   {
-    "bracketName": "Lantai 50-41",
-    "floorStart": 50,
-    "floorEnd": 41,
-    "allowedEntityIds": [
-      "NPC_BAL_01",
-      "NPC_AMMO_01",
-      "NPC_TREAS_01",
-      "MON_TUNG_01",
-      "MON_UNK_01"
-    ],
-    "threatPerSec": 4,
-    "waveIntervalSec": 4.5,
-    "chaseLeadSec": 1.7,
-    "disguiseChancePct": 0,
-    "unkillableRushSec": 3.5,
-    "enemyHpMultiplier": 1.0
+    "bracketId": "BRACKET_1",
+    "bracketName": "Penthouse Quarantine (10-6)",
+    "floorStart": 10,
+    "floorEnd": 6,
+    "gridSize": 28,
+    "roomCountMin": 8,
+    "roomCountMax": 10,
+    "normalNpcCount": 5,
+    "goldenNpcCount": 1,
+    "vaultChestCount": 1,
+    "hazardPocketCount": 0,
+    "mimicChancePct": 0,
+    "tyrantSpeedMult": 1.0,
+    "drywallBreakRatio": 0.45,
+    "allowedEntityIds": ["NPC_BAL_01", "NPC_TUNG_01", "NPC_GOLD_01", "MON_TYRANT_01"]
   },
   {
-    "bracketName": "Lantai 40-31",
-    "floorStart": 40,
-    "floorEnd": 31,
-    "allowedEntityIds": [
-      "NPC_BAL_01",
-      "NPC_AMMO_01",
-      "NPC_TREAS_01",
-      "MON_TUNG_01",
-      "MON_DISG_01",
-      "MON_UNK_01"
-    ],
-    "threatPerSec": 5,
-    "waveIntervalSec": 4.0,
-    "chaseLeadSec": 1.7,
-    "disguiseChancePct": 15,
-    "unkillableRushSec": 3.2,
-    "enemyHpMultiplier": 1.4
+    "bracketId": "BRACKET_2",
+    "bracketName": "Lower Containment (5-1)",
+    "floorStart": 5,
+    "floorEnd": 1,
+    "gridSize": 30,
+    "roomCountMin": 9,
+    "roomCountMax": 12,
+    "normalNpcCount": 5,
+    "goldenNpcCount": 2,
+    "vaultChestCount": 2,
+    "hazardPocketCount": 3,
+    "mimicChancePct": 20,
+    "tyrantSpeedMult": 1.1,
+    "drywallBreakRatio": 0.5,
+    "allowedEntityIds": ["NPC_BAL_01", "NPC_TUNG_01", "NPC_GOLD_01", "NPC_MIMIC_01", "MON_TYRANT_01"]
   }
 ]

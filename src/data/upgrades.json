@@ -1,0 +1,47 @@
+[
+  {
+    "id": "UPG_SPEED",
+    "displayName": "Sneakers",
+    "effectType": "Move_Speed",
+    "maxLevel": 8,
+    "perLevelBonus": 0.06,
+    "unit": "pct_speed",
+    "summary": "+6% move speed per level"
+  },
+  {
+    "id": "UPG_CARRY",
+    "displayName": "Back Brace",
+    "effectType": "Carry_Cap",
+    "maxLevel": 4,
+    "perLevelBonus": 1,
+    "unit": "npc_slots",
+    "summary": "+1 vertical shoulder stack slot (2 to 6)"
+  },
+  {
+    "id": "UPG_TOOL",
+    "displayName": "Stun Tool",
+    "effectType": "Auto_Tool",
+    "maxLevel": 15,
+    "perLevelBonus": 1,
+    "unit": "tool_level",
+    "summary": "Faster auto-stun + reach; evolves to Super Foam Blower at Lv10"
+  },
+  {
+    "id": "UPG_SHIELD",
+    "displayName": "Suit Plating",
+    "effectType": "Suit_Plating",
+    "maxLevel": 3,
+    "perLevelBonus": 1,
+    "unit": "plating_slots",
+    "summary": "+1 armor slot (protects stack, auto-repairs 1 plate/floor)"
+  },
+  {
+    "id": "UPG_WINCH_RADAR",
+    "displayName": "Winch & Radar",
+    "effectType": "Winch_Radar",
+    "maxLevel": 4,
+    "perLevelBonus": 70,
+    "unit": "ms_door_close",
+    "summary": "-70ms door close + Golden VIP / Vault edge radar"
+  }
+]

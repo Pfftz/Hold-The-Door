@@ -8,9 +8,9 @@ import { createUiButton, type UiButton } from './uiHelpers';
 export class HudScene extends Phaser.Scene {
   private floorText!: Phaser.GameObjects.Text;
   private coinsText!: Phaser.GameObjects.Text;
-  private ammoText!: Phaser.GameObjects.Text;
-  private weaponText!: Phaser.GameObjects.Text;
-  private buffsText!: Phaser.GameObjects.Text;
+  private stackText!: Phaser.GameObjects.Text;
+  private plateText!: Phaser.GameObjects.Text;
+  private toolText!: Phaser.GameObjects.Text;
   private closeBtn!: UiButton;
   private pauseBtn!: UiButton;
 
@@ -75,43 +75,44 @@ export class HudScene extends Phaser.Scene {
   }
 
   private buildTopBar(): void {
-    // Keep top-right (580..720, 0..72) clear for YouTube Playables platform chrome.
+    // Keep top-right (580..720, 0..72) clear for YouTube Playables chrome.
     this.add
       .rectangle(292, 74, 560, 124, 0x141923, 0.94)
       .setStrokeStyle(2, 0x334155)
       .setRounded(10);
 
-    this.floorText = this.add.text(30, 26, 'FLOOR 50', {
+    this.floorText = this.add.text(30, 24, 'FLOOR 10', {
       fontFamily: 'system-ui, -apple-system, sans-serif',
       fontSize: '26px',
       fontStyle: 'bold',
       color: '#F8FAFC',
     });
 
-    this.coinsText = this.add.text(224, 28, '0c', {
+    this.coinsText = this.add.text(220, 26, '0c', {
       fontFamily: 'system-ui, -apple-system, sans-serif',
       fontSize: '24px',
       fontStyle: 'bold',
       color: '#FBBF24',
     });
 
-    this.ammoText = this.add.text(30, 62, 'AMMO 30/30', {
+    this.stackText = this.add.text(30, 60, 'STACK 0/2', {
       fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '22px',
+      fontSize: '21px',
       fontStyle: 'bold',
       color: '#34D399',
     });
 
-    this.weaponText = this.add.text(224, 62, 'LV0 Banana', {
+    this.plateText = this.add.text(270, 62, 'PLATE 0/0', {
       fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '20px',
-      color: '#E2E8F0',
+      fontSize: '19px',
+      fontStyle: 'bold',
+      color: '#38BDF8',
     });
 
-    this.buffsText = this.add.text(30, 96, 'Streak: 0  |  No buffs', {
+    this.toolText = this.add.text(30, 96, 'LV0 Banana [READY]  |  Pull Ring 2 Fuse', {
       fontFamily: 'system-ui, -apple-system, sans-serif',
       fontSize: '16px',
-      color: '#CBD5E1',
+      color: '#E2E8F0',
     });
 
     this.pauseBtn = createUiButton(this, {
@@ -124,18 +125,13 @@ export class HudScene extends Phaser.Scene {
       fillColor: 0x1e2636,
       borderColor: 0x64748b,
       fontSize: 18,
-      onPress: () => {
-        this.togglePause();
-      },
+      onPress: () => this.togglePause(),
     });
   }
 
   private buildCloseDoorControl(): void {
-    // Swallowing dead-zone container around CLOSE prevents panic miss-taps from firing.
-    const deadZone = this.add
-      .container(636, 830)
-      .setSize(156, 168)
-      .setInteractive();
+    // Swallowing dead-zone around CLOSE prevents taps from starting the virtual joystick.
+    const deadZone = this.add.container(632, 1038).setSize(164, 168).setInteractive();
     deadZone.on(
       Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN,
       (
@@ -149,15 +145,15 @@ export class HudScene extends Phaser.Scene {
     );
 
     this.closeBtn = createUiButton(this, {
-      x: 636,
-      y: 830,
-      width: 124,
+      x: 632,
+      y: 1038,
+      width: 132,
       height: 136,
-      label: 'CLOSE\n[E]',
+      label: 'PULL\nFUSE',
       sublabel: '500ms',
       fillColor: 0x9f1239,
       borderColor: 0xfb7185,
-      fontSize: 22,
+      fontSize: 21,
       radius: 14,
       onPress: () => {
         eventBus.emit('CLOSE_DOOR_REQUESTED');
@@ -166,15 +162,15 @@ export class HudScene extends Phaser.Scene {
   }
 
   private buildBanner(): void {
-    this.bannerContainer = this.add.container(360, 290).setVisible(false).setDepth(100);
+    this.bannerContainer = this.add.container(360, 214).setVisible(false).setDepth(100);
     this.bannerBg = this.add
-      .rectangle(0, 0, 620, 64, 0x090b10, 0.94)
+      .rectangle(0, 0, 620, 62, 0x090b10, 0.94)
       .setStrokeStyle(3, 0xfbbf24)
       .setRounded(10);
     this.bannerText = this.add
       .text(0, 0, '', {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '21px',
+        fontSize: '20px',
         fontStyle: 'bold',
         color: '#FDE68A',
         align: 'center',
@@ -205,7 +201,7 @@ export class HudScene extends Phaser.Scene {
       width: 380,
       height: 92,
       label: 'RESUME',
-      sublabel: 'Continue descent',
+      sublabel: 'Continue extraction',
       fillColor: 0x0c4a6e,
       borderColor: 0x38bdf8,
       onPress: () => {
@@ -273,7 +269,7 @@ export class HudScene extends Phaser.Scene {
       y: 676,
       width: 440,
       height: 88,
-      label: `USE ${GAME_DATA.economy.reviveStreakCost}+ STREAK`,
+      label: `USE ${GAME_DATA.economy.reviveSweepStreakCost}+ SWEEP STREAK`,
       fillColor: 0x451a03,
       borderColor: 0xfbbf24,
       textColor: '#FDE68A',
@@ -317,7 +313,7 @@ export class HudScene extends Phaser.Scene {
     this.endTitle = this.add
       .text(360, 412, 'RUN ENDED', {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '42px',
+        fontSize: '40px',
         fontStyle: 'bold',
         color: '#FBBF24',
       })
@@ -337,7 +333,7 @@ export class HudScene extends Phaser.Scene {
       y: 706,
       width: 420,
       height: 90,
-      label: 'NEW RUN (FLOOR 50)',
+      label: 'NEW RUN (FLOOR 10)',
       fillColor: 0x0c4a6e,
       borderColor: 0x38bdf8,
       onPress: () => {
@@ -371,9 +367,9 @@ export class HudScene extends Phaser.Scene {
 
   private buildDevStrip(): void {
     const toggleBtn = createUiButton(this, {
-      x: 80,
+      x: 78,
       y: 1200,
-      width: 120,
+      width: 118,
       height: 88,
       label: 'DEV QA',
       fillColor: 0x451a03,
@@ -387,44 +383,60 @@ export class HudScene extends Phaser.Scene {
     });
     toggleBtn.container.setDepth(200);
 
-    // Position panel right of toggleBtn (right edge 140) with a 14px gap.
     this.devPanel = this.add.container(430, 1200).setVisible(false).setDepth(200);
     const bg = this.add
-      .rectangle(0, 0, 552, 112, 0x090b10, 0.96)
+      .rectangle(0, 0, 556, 112, 0x090b10, 0.96)
       .setStrokeStyle(2, 0xfbbf24)
       .setRounded(10);
     this.devTelemetryText = this.add
-      .text(-262, -38, '', {
+      .text(-266, -38, '', {
         fontFamily: 'monospace',
-        fontSize: '14px',
+        fontSize: '13px',
         color: '#FDE68A',
         lineSpacing: 4,
       })
       .setOrigin(0, 0);
 
     const addCoinsBtn = createUiButton(this, {
-      x: 112,
+      x: 20,
       y: 0,
-      width: 100,
+      width: 96,
       height: 88,
       label: '+500c',
       fillColor: 0x0c4a6e,
       borderColor: 0x38bdf8,
-      fontSize: 17,
+      fontSize: 16,
       onPress: () => eventBus.emit('DEV_ACTION', { action: 'ADD_COINS_500' }),
     });
-    const ammo3Btn = createUiButton(this, {
-      x: 220,
+    const toFuseBtn = createUiButton(this, {
+      x: 122,
       y: 0,
-      width: 100,
+      width: 96,
       height: 88,
-      label: 'AMMO=3',
+      label: 'TO\nFUSE',
       fillColor: 0x064e3b,
       borderColor: 0x34d399,
-      fontSize: 16,
-      onPress: () => eventBus.emit('DEV_ACTION', { action: 'SET_AMMO_3' }),
+      fontSize: 15,
+      onPress: () => eventBus.emit('DEV_ACTION', { action: 'WARP_TO_FUSE' }),
     });
-    this.devPanel.add([bg, this.devTelemetryText, addCoinsBtn.container, ammo3Btn.container]);
+    const toPadBtn = createUiButton(this, {
+      x: 224,
+      y: 0,
+      width: 96,
+      height: 88,
+      label: 'TO\nPAD',
+      fillColor: 0x1e2636,
+      borderColor: 0xfbbf24,
+      fontSize: 15,
+      onPress: () => eventBus.emit('DEV_ACTION', { action: 'WARP_TO_PAD' }),
+    });
+    this.devPanel.add([
+      bg,
+      this.devTelemetryText,
+      addCoinsBtn.container,
+      toFuseBtn.container,
+      toPadBtn.container,
+    ]);
   }
 
   private bindEvents(): void {
@@ -437,13 +449,25 @@ export class HudScene extends Phaser.Scene {
     this.unsubs.push(
       eventBus.on('BANNER_MESSAGE', ({ text, tone }) => {
         const stroke =
-          tone === 'DANGER' ? 0xe11d48 : tone === 'REWARD' ? 0x34d399 : tone === 'WARN' ? 0xfbbf24 : 0x38bdf8;
+          tone === 'DANGER'
+            ? 0xe11d48
+            : tone === 'REWARD'
+              ? 0x34d399
+              : tone === 'WARN'
+                ? 0xfbbf24
+                : 0x38bdf8;
         const color =
-          tone === 'DANGER' ? '#FDA4AF' : tone === 'REWARD' ? '#A7F3D0' : tone === 'WARN' ? '#FDE68A' : '#E0F2FE';
+          tone === 'DANGER'
+            ? '#FDA4AF'
+            : tone === 'REWARD'
+              ? '#A7F3D0'
+              : tone === 'WARN'
+                ? '#FDE68A'
+                : '#E0F2FE';
         this.bannerBg.setStrokeStyle(3, stroke);
         this.bannerText.setText(text).setColor(color);
         this.bannerContainer.setVisible(true);
-        this.bannerTimerSec = 1.6;
+        this.bannerTimerSec = 1.65;
       }),
     );
 
@@ -458,10 +482,10 @@ export class HudScene extends Phaser.Scene {
     this.unsubs.push(
       eventBus.on('REVIVE_MODAL_REQUESTED', (payload) => {
         this.reviveDetails.setText(
-          `Coins: ${payload.coins}c  |  Streak: ${payload.perfectFloorStreak}\nRepel & freeze all monsters to survive (1x/run).`,
+          `Coins: ${payload.coins}c  |  Sweep Streak: ${payload.cleanSweepStreak}\nStagger Tyrant for 3.0s to recover (1x/run).`,
         );
         this.reviveCoinsBtn.setEnabled(payload.coins >= payload.reviveCoinCost);
-        this.reviveStreakBtn.setEnabled(payload.perfectFloorStreak >= payload.reviveStreakCost);
+        this.reviveStreakBtn.setEnabled(payload.cleanSweepStreak >= payload.reviveSweepStreakCost);
         this.reviveOverlay.setVisible(true);
       }),
     );
@@ -469,10 +493,10 @@ export class HudScene extends Phaser.Scene {
     this.unsubs.push(
       eventBus.on('RUN_ENDED', (payload) => {
         this.endTitle
-          .setText(payload.result === 'VICTORY' ? 'DESCENT COMPLETE!' : 'ELEVATOR BREACHED')
+          .setText(payload.result === 'VICTORY' ? 'PHASE A COMPLETE!' : 'EXTRACTION FAILED')
           .setColor(payload.result === 'VICTORY' ? '#34D399' : '#FDA4AF');
         this.endSummary.setText(
-          `Floors Cleared: ${payload.floorsCleared}\nTotal Rescued: ${payload.totalRescued}\nEmpty Slams: ${payload.emptySlamCount}\nCoins Earned: ${payload.totalCoinsEarned}c  (Best: ${payload.bestScore}c)\nWeapon: LV${payload.weaponLevel} ${payload.weaponName}`,
+          `Floors Cleared: ${payload.floorsCleared}\nNPCs Banked: ${payload.totalBankedNpcs}\nClean Sweeps: ${payload.cleanSweeps}\nCoins Earned: ${payload.totalCoinsEarned}c  (Best: ${payload.bestScore}c)\nTool: LV${payload.toolLevel} ${payload.toolName}`,
         );
         this.endOverlay.setVisible(true);
       }),
@@ -497,43 +521,35 @@ export class HudScene extends Phaser.Scene {
     this.floorText.setText(`FLOOR ${snap.floor}`);
     this.coinsText.setText(`${snap.coins}c`);
 
-    if (snap.infinityAmmoSec > 0) {
-      this.ammoText
-        .setText(`INF ${snap.infinityAmmoSec.toFixed(1)}s`)
-        .setColor('#FDE68A');
-    } else if (snap.ammo < snap.maxAmmo * GAME_DATA.economy.mercyAmmoThresholdRatio) {
-      this.ammoText
-        .setText(`LOW ${snap.ammo}/${snap.maxAmmo}`)
-        .setColor('#FDA4AF');
-    } else {
-      this.ammoText
-        .setText(`AMMO ${snap.ammo}/${snap.maxAmmo}`)
-        .setColor('#34D399');
-    }
+    const multStr = snap.stackCount > 0 ? ` (${snap.stackMultiplier.toFixed(1)}x)` : '';
+    this.stackText
+      .setText(`STACK ${snap.stackCount}/${snap.carryCap}${multStr}`)
+      .setColor(snap.stackCount >= 3 ? '#FDE68A' : '#34D399');
 
-    this.weaponText.setText(`LV${snap.weaponLevel} ${snap.weaponName}`);
+    this.plateText
+      .setText(`PLATE ${snap.suitPlating}/${snap.maxSuitPlating}`)
+      .setColor(snap.suitPlating > 0 ? '#38BDF8' : '#CBD5E1');
 
-    const buffs: string[] = [];
-    if (snap.shieldStacks > 0) buffs.push(`SHD x${snap.shieldStacks}`);
-    if (snap.silencerFloors !== null) buffs.push(`SIL ${snap.silencerFloors}F`);
-    if (snap.motorStacks > 0) buffs.push(`MTR x${snap.motorStacks}`);
-    if (snap.hasKnife) buffs.push('KNIFE');
-    this.buffsText.setText(
-      `Streak: ${snap.perfectFloorStreak}  |  ${buffs.length > 0 ? buffs.join(' ') : 'No buffs'}`,
-    );
+    const toolState = snap.toolReady ? 'READY' : `${snap.toolCooldownSec.toFixed(1)}s`;
+    const goalStr = snap.fuseUnlocked
+      ? `EXIT OPEN (${snap.bankedNpcsThisFloor}/${snap.totalRealNpcsOnFloor})`
+      : 'Pull Ring 2 Fuse';
+    this.toolText.setText(`LV${snap.toolLevel} ${snap.toolName} [${toolState}] | ${goalStr}`);
 
     this.closeBtn.setEnabled(snap.closeEnabled && !snap.paused);
     const label =
-      snap.state === 'DOOR_OPENING'
-        ? 'OPENING'
-        : snap.state === 'DOOR_CLOSING'
-          ? 'CLOSING'
-          : 'CLOSE\n[E]';
+      snap.state === 'DOOR_CLOSING'
+        ? 'CLOSING'
+        : !snap.fuseUnlocked
+          ? 'PULL\nFUSE'
+          : !snap.onElevatorPad
+            ? 'GO TO\nPAD'
+            : 'CLOSE\n[E]';
     this.closeBtn.setLabels(label, `${snap.doorCloseMs}ms`);
 
     if (import.meta.env.DEV && this.devExpanded) {
       this.devTelemetryText.setText(
-        `State: ${snap.state}\nThreat: ${snap.threat.toFixed(1)}%  Pending: ${snap.pendingSpawns}\nRush: ${snap.rushSec.toFixed(1)}s  EmptySlam: ${snap.emptySlamStreak}`,
+        `State: ${snap.state}\nTyrant: ${snap.tyrantState}\nDist: ${snap.tyrantDistTiles.toFixed(1)}m (${snap.alarmSpeedMult.toFixed(2)}x)`,
       );
     }
   }

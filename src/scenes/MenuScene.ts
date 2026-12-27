@@ -24,29 +24,28 @@ export class MenuScene extends Phaser.Scene {
 
     this.add.rectangle(width / 2, height / 2, width, height, 0x090b10);
 
-    // Subtle elevator shaft frame motif.
     this.add
       .rectangle(width / 2, height / 2, 650, 1180, 0x141923)
       .setStrokeStyle(4, 0x334155)
       .setRounded(18);
     this.add
-      .rectangle(width / 2, 230, 520, 160, 0x0f172a)
+      .rectangle(width / 2, 232, 540, 152, 0x0f172a)
       .setStrokeStyle(3, 0x38bdf8)
       .setRounded(12);
 
     this.add
-      .text(width / 2, 204, 'FLOOR 50', {
+      .text(width / 2, 214, 'Hold The Door!', {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '58px',
+        fontSize: '54px',
         fontStyle: 'bold',
         color: '#F8FAFC',
       })
       .setOrigin(0.5);
 
     this.add
-      .text(width / 2, 268, 'HOLD THE DOOR!', {
+      .text(width / 2, 272, 'QUARANTINE EXTRACTION', {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '26px',
+        fontSize: '21px',
         fontStyle: 'bold',
         color: '#FBBF24',
       })
@@ -55,8 +54,8 @@ export class MenuScene extends Phaser.Scene {
     this.add
       .text(
         width / 2,
-        366,
-        'Milestone 1 Tactical Greybox (Floors 50 to 31)\nStationary elevator gallery shooter. Rescue NPCs. Shut the door before the Stalker hits.',
+        368,
+        'Phase A Diorama Prototype (Floors 10 to 6)\nPull the Ring 2 Fuse. Stack survivors on your shoulders. Outrun the Wall-Smasher.',
         {
           fontFamily: 'system-ui, -apple-system, sans-serif',
           fontSize: '19px',
@@ -69,11 +68,10 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     const statusY = 472;
-    const saveCard = this.add
-      .rectangle(width / 2, statusY, 540, 102, 0x0f172a)
+    this.add
+      .rectangle(width / 2, statusY, 540, 98, 0x0f172a)
       .setStrokeStyle(2, loadWarning ? 0xfbbf24 : 0x334155)
       .setRounded(10);
-    saveCard.setDepth(1);
 
     const saveMsg = loadWarning
       ? loadWarning
@@ -89,10 +87,9 @@ export class MenuScene extends Phaser.Scene {
         align: 'center',
         wordWrap: { width: 500 },
       })
-      .setOrigin(0.5)
-      .setDepth(2);
+      .setOrigin(0.5);
 
-    let nextY = 602;
+    let nextY = 598;
 
     if (envelope.activeRun) {
       const saved = envelope.activeRun;
@@ -102,7 +99,7 @@ export class MenuScene extends Phaser.Scene {
         width: 480,
         height: 94,
         label: `CONTINUE FLOOR ${saved.currentFloor}`,
-        sublabel: saved.pendingShop ? 'Resume in elevator shop' : `Ammo ${saved.ammo}/30`,
+        sublabel: saved.pendingShop ? 'Resume in elevator shop' : `Banked: ${saved.totalBankedNpcs} NPCs`,
         fillColor: 0x0c4a6e,
         borderColor: 0x38bdf8,
         fontSize: 24,
@@ -120,8 +117,8 @@ export class MenuScene extends Phaser.Scene {
       y: nextY,
       width: 480,
       height: 94,
-      label: 'NEW DESCENT (FLOOR 50)',
-      sublabel: 'Target: Clear Floor 31',
+      label: 'NEW DESCENT (FLOOR 10)',
+      sublabel: 'Phase A Target: Clear Floor 6',
       fillColor: 0x9f1239,
       borderColor: 0xfb7185,
       fontSize: 24,
@@ -165,14 +162,14 @@ export class MenuScene extends Phaser.Scene {
         y: nextY,
         width: 480,
         height: 88,
-        label: 'QA: JUMP TO FLOOR 41',
-        sublabel: 'DEV only: test 41 -> 40 Knife offer & Mimics',
+        label: 'QA: JUMP TO FLOOR 6 (+900c)',
+        sublabel: 'DEV only: test upgrades & Phase A finish',
         fillColor: 0x451a03,
         borderColor: 0xfbbf24,
         textColor: '#FDE68A',
-        fontSize: 20,
+        fontSize: 19,
         onPress: () => {
-          gameSession.startNewRun(41);
+          gameSession.startNewRun(6, 900);
           this.launchGame(false);
         },
       });
@@ -183,7 +180,7 @@ export class MenuScene extends Phaser.Scene {
       .text(
         width / 2,
         1120,
-        'Touch/Mouse: Aim & Shoot  |  CLOSE [E]: Shut Door\nKeys: A/D or Arrows Aim  |  Space: Fire  |  Esc: Pause',
+        'Drag Anywhere: Move  |  Auto-Pickup & Auto-Banana\nKeys: WASD/Arrows Move  |  E/Enter: Close Door  |  Esc: Pause',
         {
           fontFamily: 'system-ui, -apple-system, sans-serif',
           fontSize: '16px',
@@ -228,7 +225,6 @@ export class MenuScene extends Phaser.Scene {
       this.input.keyboard?.off(Phaser.Input.Keyboard.Events.ANY_KEY_DOWN, onKeyDown);
     });
 
-    // Mark gameReady only after save barrier completed and interactive menu controls mounted.
     platformService.gameReady();
   }
 

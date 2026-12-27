@@ -1,38 +1,37 @@
-import type { FloorState, RunSaveData } from '../types/schema';
+import type { ExtractionState, RunSaveData, TyrantState } from '../types/schema';
 
 export interface HudSnapshot {
-  state: FloorState;
+  state: ExtractionState;
   floor: number;
+  targetVictoryFloor: number;
   bracketName: string;
-  threat: number;
-  ammo: number;
-  maxAmmo: number;
-  infinityAmmoSec: number;
   coins: number;
-  weaponLevel: number;
-  weaponName: string;
-  pelletDamage: number;
-  killBountyMult: number;
-  shieldStacks: number;
-  silencerFloors: number | null;
-  motorStacks: number;
-  hasKnife: boolean;
-  doorCloseMs: number;
-  perfectFloorStreak: number;
-  emptySlamStreak: number;
-  rescuedThisFloor: number;
-  totalRescued: number;
-  pendingSpawns: number;
-  rushSec: number;
+  stackCount: number;
+  carryCap: number;
+  stackMultiplier: number;
+  stackBaseCoins: number;
+  suitPlating: number;
+  maxSuitPlating: number;
+  hasSecondChance: boolean;
+  toolName: string;
+  toolLevel: number;
+  toolCooldownSec: number;
+  toolReady: boolean;
+  fuseUnlocked: boolean;
+  onElevatorPad: boolean;
   closeEnabled: boolean;
+  doorCloseMs: number;
+  bankedNpcsThisFloor: number;
+  totalRealNpcsOnFloor: number;
+  cleanSweepStreak: number;
+  tyrantState: TyrantState;
+  tyrantDistTiles: number;
+  alarmSpeedMult: number;
   paused: boolean;
 }
 
 export interface GameEventMap {
   HUD_SNAPSHOT: HudSnapshot;
-  THREAT_WARNING: { threat: number };
-  THREAT_CRITICAL: { threat: number };
-  THREAT_MAX: { threat: number };
   BANNER_MESSAGE: { text: string; tone: 'INFO' | 'WARN' | 'DANGER' | 'REWARD' };
   CLOSE_DOOR_REQUESTED: void;
   SHOP_OPEN_REQUESTED: { save: RunSaveData };
@@ -40,25 +39,27 @@ export interface GameEventMap {
   PAUSE_TOGGLE_REQUESTED: void;
   QUIT_TO_MENU_REQUESTED: void;
   NEW_RUN_REQUESTED: { startFloor: number };
-  DEV_ACTION: { action: 'ADD_COINS_500' | 'SET_AMMO_3' | 'TOGGLE_TELEMETRY' };
-  AUDIO_STATE_CHANGED: { enabled: boolean };
-  PAUSE_STATE_CHANGED: { paused: boolean };
+  DEV_ACTION: { action: 'ADD_COINS_500' | 'WARP_TO_FUSE' | 'WARP_TO_PAD' };
+  WALL_TELEGRAPH_BEAT: { col: number; row: number; beat: 1 | 2 };
+  WALL_BREACHED: { col: number; row: number; x: number; z: number };
+  TOOL_FIRED: { toolId: string; fromX: number; fromZ: number; toX: number; toZ: number };
+  STACK_BANKED: { count: number; payout: number; multiplier: number };
   REVIVE_MODAL_REQUESTED: {
     coins: number;
     reviveCoinCost: number;
-    perfectFloorStreak: number;
-    reviveStreakCost: number;
+    cleanSweepStreak: number;
+    reviveSweepStreakCost: number;
   };
   REVIVE_MODAL_RESOLVED: { choice: 'COINS' | 'STREAK' | 'DECLINE' };
   RUN_ENDED: {
     result: 'VICTORY' | 'GAME_OVER';
     floorsCleared: number;
-    totalRescued: number;
-    emptySlamCount: number;
+    totalBankedNpcs: number;
+    cleanSweeps: number;
     coins: number;
     totalCoinsEarned: number;
-    weaponName: string;
-    weaponLevel: number;
+    toolName: string;
+    toolLevel: number;
     bestScore: number;
   };
 }

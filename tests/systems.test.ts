@@ -1,365 +1,313 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA, validateGameData } from '../src/data';
-import {
-  computeSafeSlamProgress,
-  getEntityBounds,
-  intersectSweptSegmentAABB,
-  laneSpacingAtProgress,
-  projectEntity,
-} from '../src/systems/CorridorProjection';
-import { ThreatSystem } from '../src/systems/ThreatSystem';
+import { getUtf8ByteLength } from '../src/services/PlatformService';
+import { AutoToolSystem } from '../src/systems/AutoToolSystem';
 import { EconomyManager } from '../src/systems/EconomyManager';
-import { SpawnDirector } from '../src/systems/SpawnDirector';
-import { FloorStateMachine } from '../src/systems/FloorStateMachine';
+import { ExtractionStateMachine } from '../src/systems/ExtractionStateMachine';
+import { generateFloorBlueprint } from '../src/systems/FloorBlueprintGenerator';
+import {
+  isTileWalkable,
+  resolveCircleGridMove,
+  setTileAt,
+} from '../src/systems/GridCollisionSystem';
+import { ShoulderStackSystem } from '../src/systems/ShoulderStackSystem';
+import { TyrantAiSystem } from '../src/systems/TyrantAiSystem';
+import type { NpcEntityConfig, TileType, TyrantEntityConfig } from '../src/types/schema';
 
-describe('Game data invariants', () => {
-  it('validates all JSON schemas with zero errors', () => {
+const NPC_CONFIGS = GAME_DATA.entities.filter(
+  (e): e is NpcEntityConfig => e.role !== 'Monster_Tyrant',
+);
+const TYRANT_CONFIG = GAME_DATA.entities.find(
+  (e): e is TyrantEntityConfig => e.role === 'Monster_Tyrant',
+)!;
+const BRACKET_1 = GAME_DATA.floorPacing[0]!;
+
+describe('Spec v3 JSON Data & Economy Calibration', () => {
+  it('passes runtime data validation cleanly', () => {
     expect(validateGameData(GAME_DATA)).toEqual([]);
   });
-});
 
-describe('CorridorProjection', () => {
-  const geo = GAME_DATA.economy.corridorGeometry;
-
-  it('maintains >= 68px vanishing lane spacing and non-overlapping adjacent hitboxes at progress 0', () => {
-    expect(laneSpacingAtProgress(0, geo)).toBeGreaterThanOrEqual(68);
-    const left = getEntityBounds(-1, 0, true, geo);
-    const center = getEntityBounds(0, 0, true, geo);
-    const right = getEntityBounds(1, 0, true, geo);
-
-    expect(left.right).toBeLessThan(center.left);
-    expect(center.right).toBeLessThan(right.left);
-  });
-
-  it('uses tighter 0.85x core hitboxes for real NPCs vs generous 1.25x hitboxes for monsters', () => {
-    const npcBox = getEntityBounds(0, 0.5, false, geo);
-    const monBox = getEntityBounds(0, 0.5, true, geo);
-    expect(npcBox.width).toBeLessThan(monBox.width);
-  });
-
-  it('detects swept segment-vs-AABB hits without tunneling at 2000 px/s and dt = 0.05s', () => {
-    const farMonster = getEntityBounds(0, 0.0, true, geo);
-    const center = projectEntity(0, 0.0, geo);
-    // 2000 px/s * 0.05s = 100px vertical travel across a ~56px target
-    const t = intersectSweptSegmentAABB(
-      center.x,
-      center.y + 50,
-      center.x,
-      center.y - 50,
-      farMonster,
-    );
-    expect(t).not.toBeNull();
-    expect(t!).toBeGreaterThanOrEqual(0);
-    expect(t!).toBeLessThanOrEqual(1);
-  });
-
-  it('computes safe slam threshold progress from door close duration and rush duration', () => {
-    const p500 = computeSafeSlamProgress(500, 3.5);
-    const p260 = computeSafeSlamProgress(260, 3.5);
-    expect(p500).toBeCloseTo(1 - 0.5 / 3.5, 4);
-    expect(p260).toBeGreaterThan(p500);
-  });
-});
-
-describe('ThreatSystem', () => {
-  it('applies passive climb, silencer 0.5x shot noise, clamping, and one-shot threshold events', () => {
-    const threat = new ThreatSystem(GAME_DATA.economy);
-    const events: string[] = [];
-
-    threat.reset(0);
-    events.push(...threat.addPassive(4, 12)); // 48
-    expect(threat.getValue()).toBeCloseTo(48);
-    expect(events).toEqual([]);
-
-    events.push(...threat.addShotNoise(4, true)); // +2 => 50 (WARNING)
-    expect(threat.getValue()).toBeCloseTo(50);
-    expect(events).toEqual(['THREAT_WARNING']);
-
-    // Crossing while already above 50 does not re-emit WARNING
-    expect(threat.addPassive(4, 2)).toEqual([]);
-    expect(threat.getKillBountyMultiplier()).toBe(1.25);
-
-    expect(threat.addPassive(4, 6)).toEqual(['THREAT_CRITICAL']);
-    expect(threat.getKillBountyMultiplier()).toBe(1.5);
-
-    expect(threat.addPassive(10, 5)).toEqual(['THREAT_MAX']);
-    expect(threat.getValue()).toBe(100);
-  });
-});
-
-describe('EconomyManager', () => {
-  it('uses cost(n) = 20 + 8n + n^2 summing to 845 from Level 0 to 10', () => {
+  it('matches cost(n) = 20 + 8n + n^2 with cumulative Lv0->10 = 845c', () => {
     const eco = new EconomyManager(GAME_DATA);
     let total = 0;
-    for (let n = 0; n < 10; n += 1) {
+    for (let n = 0; n < 10; n++) {
       total += eco.getUpgradeCost(n);
     }
     expect(total).toBe(845);
+    expect(eco.getUpgradeCost(0)).toBe(20);
+    expect(eco.getUpgradeCost(9)).toBe(173);
   });
 
-  it('evolves to Flip-Flop at Level 10 with 42 dmg per pellet and falls back cleanly past Level 10', () => {
+  it('evolves UPG_TOOL from Banana Launcher (Lv0-9) to Super Foam Blower (Lv10+)', () => {
     const eco = new EconomyManager(GAME_DATA);
-    expect(eco.getWeaponTier(0).name).toBe('Banana');
-    expect(eco.getPelletDamage(0)).toBe(10);
-    expect(eco.getWeaponTier(10).name).toBe('Flip-Flop');
-    expect(eco.getPelletDamage(10)).toBe(42);
-    expect(eco.getWeaponTier(25).name).toBe('Flip-Flop');
+    expect(eco.getActiveToolTier(0).name).toBe('Banana Launcher');
+    expect(eco.getActiveToolTier(9).name).toBe('Banana Launcher');
+    expect(eco.getActiveToolTier(10).name).toBe('Super Foam Blower');
+    expect(eco.getActiveToolTier(12).clearsHazards).toBe(true);
   });
 
-  it('escalates emergency ammo pack costs, scales door close duration, and handles infinite ammo', () => {
+  it('auto-grants +1 Suit Plating on upgrade purchase and repairs +1 on floor clear', () => {
     const eco = new EconomyManager(GAME_DATA);
-    expect(eco.getAmmoPackCost()).toBe(80);
     eco.addCoins(500);
-    eco.consumeShotAmmo();
-    eco.consumeShotAmmo();
-    expect(eco.buyAmmoPack()).toBe(true);
-    expect(eco.getAmmo()).toBe(30);
-    expect(eco.getAmmoPackCost()).toBe(100);
-
-    expect(eco.getEffectiveDoorCloseMs()).toBe(500);
-    expect(eco.purchaseBuff('BUFF_MOTOR')).toBe(true);
-    expect(eco.getEffectiveDoorCloseMs()).toBe(380);
-    expect(eco.purchaseBuff('BUFF_MOTOR')).toBe(true);
-    expect(eco.getEffectiveDoorCloseMs()).toBe(260);
-    expect(eco.purchaseBuff('BUFF_MOTOR')).toBe(false);
-
-    eco.activateInfinityAmmo(10);
-    expect(eco.consumeShotAmmo()).toBe(true);
-    expect(eco.getAmmo()).toBe(30);
-    eco.tickTimers(10);
-    expect(eco.getInfinityAmmoRemainingSec()).toBe(0);
+    expect(eco.purchaseUpgrade('UPG_SHIELD')).toBe(true);
+    expect(eco.getMaxSuitPlating()).toBe(1);
+    expect(eco.getCurrentSuitPlating()).toBe(1);
+    expect(eco.consumeSuitPlating()).toBe(true);
+    expect(eco.getCurrentSuitPlating()).toBe(0);
+    eco.repairOneSuitPlatingOnFloorClear();
+    expect(eco.getCurrentSuitPlating()).toBe(1);
   });
 });
 
-describe('SpawnDirector', () => {
-  it('queues chasing monsters 1.7s behind NPCs in separate lanes and flushes on demand', () => {
-    const director = new SpawnDirector(GAME_DATA, () => 0.1);
-    const bracket = GAME_DATA.floorPacing[0]!;
-    const npcs = director.spawnInitialWave(bracket, 'PHASE_1_RESCUE', 30);
+describe('GridCollisionSystem & Elevator Cab Rules (Adjustment #2)', () => {
+  it('bars Tyrant from ELEVATOR_PAD and DOOR_GATE even when doors are open', () => {
+    expect(isTileWalkable('ELEVATOR_PAD', 'PLAYER', true)).toBe(true);
+    expect(isTileWalkable('ELEVATOR_PAD', 'PLAYER', false)).toBe(true);
+    expect(isTileWalkable('ELEVATOR_PAD', 'TYRANT', true)).toBe(false);
+    expect(isTileWalkable('ELEVATOR_PAD', 'TYRANT', false)).toBe(false);
 
-    expect(npcs.length).toBeGreaterThanOrEqual(1);
-    expect(director.getPendingSpawns().length).toBeGreaterThanOrEqual(1);
-    expect(director.getPendingSpawns()[0]!.delayRemainingSec).toBeCloseTo(1.7, 3);
-
-    const npcLanes = new Set(npcs.map((n) => n.lane));
-    for (const pending of director.getPendingSpawns()) {
-      expect(npcLanes.has(pending.lane)).toBe(false);
-    }
-
-    const releasedEarly = director.update(
-      1.0,
-      bracket,
-      'PHASE_1_RESCUE',
-      10,
-      30,
-      npcs.map((n) => n.lane),
-    );
-    expect(releasedEarly.length).toBe(0);
-
-    const released = director.update(
-      0.8,
-      bracket,
-      'PHASE_1_RESCUE',
-      10,
-      30,
-      npcs.map((n) => n.lane),
-    );
-    expect(released.length).toBeGreaterThanOrEqual(1);
-    expect(released[0]!.role).toBe('Monster_Shoot');
-
-    director.spawnInitialWave(bracket, 'PHASE_1_RESCUE', 30);
-    expect(director.getPendingSpawns().length).toBeGreaterThan(0);
-    director.flushPendingSpawns();
-    expect(director.getPendingSpawns().length).toBe(0);
+    expect(isTileWalkable('DOOR_GATE', 'PLAYER', true)).toBe(true);
+    expect(isTileWalkable('DOOR_GATE', 'PLAYER', false)).toBe(false);
+    expect(isTileWalkable('DOOR_GATE', 'TYRANT', true)).toBe(false);
+    expect(isTileWalkable('DOOR_GATE', 'TYRANT', false)).toBe(false);
   });
 
-  it('triggers Mercy Rule NPC_AMMO_01 when ammo < 6 and halts real NPC spawns at threat >= 80', () => {
-    const mercyDirector = new SpawnDirector(GAME_DATA, () => 0.49);
-    const bracket = GAME_DATA.floorPacing[0]!;
-    const spawned = mercyDirector.spawnInitialWave(bracket, 'PHASE_1_RESCUE', 5);
-    expect(spawned.some((e) => e.entityId === 'NPC_AMMO_01')).toBe(true);
-
-    const critDirector = new SpawnDirector(GAME_DATA, () => 0.2);
-    const critWave = critDirector.spawnPhase2Wave(bracket, 82, 5, []);
-    expect(critWave.every((e) => e.role === 'Monster_Shoot')).toBe(true);
+  it('slides smoothly along concrete corners without snagging', () => {
+    const grid: TileType[][] = Array.from({ length: 6 }, () =>
+      Array.from({ length: 6 }, () => 'FLOOR' as TileType),
+    );
+    setTileAt(grid, 3, 2, 'SOLID_CONCRETE');
+    const moved = resolveCircleGridMove(grid, 2.55, 2.5, 0.8, 0.4, 0.35, 'PLAYER', true);
+    expect(moved.x).toBeLessThanOrEqual(2.66);
+    expect(moved.z).toBeGreaterThan(2.8);
   });
 });
 
-describe('FloorStateMachine', () => {
-  it('locks close during DOOR_OPENING and spawns initial wave even at 40% residual threat', () => {
-    const fsm = new FloorStateMachine(GAME_DATA, { startFloor: 50, rng: () => 0.2 });
-    fsm.startFloor();
-    expect(fsm.getState()).toBe('DOOR_OPENING');
-    expect(fsm.requestCloseDoor()).toBe(false);
-
-    // Simulate 4 prior empty slams => 40% residual threat
-    fsm.setEmptySlamStreakForTest(4);
-    fsm.startFloor();
-    fsm.update(0.65);
-    expect(fsm.getThreat()).toBeGreaterThanOrEqual(40);
-    expect(fsm.getEntities().some((e) => !e.isDisguised && e.role.startsWith('NPC_'))).toBe(true);
-  });
-
-  it('performs Emergency Re-Cycle on deliberate Empty Slam without decrementing floor or burning buffs', () => {
-    const fsm = new FloorStateMachine(GAME_DATA, { startFloor: 50, rng: () => 0.2 });
-    fsm.economy.addCoins(500);
-    fsm.economy.purchaseBuff('BUFF_SILENCER');
-    expect(fsm.economy.getBuffFloorsRemaining('BUFF_SILENCER')).toBe(3);
-
-    fsm.startFloor();
-    fsm.update(0.65); // Enter PHASE_1_RESCUE
-    expect(fsm.requestCloseDoor()).toBe(true);
-    fsm.update(0.6); // Complete DOOR_CLOSING (500ms)
-
-    expect(fsm.getCurrentFloor()).toBe(50);
-    expect(fsm.getEmptySlamStreak()).toBe(1);
-    expect(fsm.getPerfectFloorStreak()).toBe(0);
-    expect(fsm.economy.getBuffFloorsRemaining('BUFF_SILENCER')).toBe(3);
-    expect(fsm.getState()).toBe('DOOR_OPENING');
-    expect(fsm.getThreat()).toBe(10);
-  });
-
-  it('awards Perfect Floor Bonus and preserves it on NPC_Shield absorb, voids on unshielded FF', () => {
-    const fsm = new FloorStateMachine(GAME_DATA, { startFloor: 50, rng: () => 0.2 });
-    fsm.economy.addCoins(200);
-    fsm.economy.purchaseBuff('BUFF_SHIELD');
-    fsm.startFloor();
-    fsm.update(0.65);
-
-    const npc = fsm.getEntities().find((e) => !e.isDisguised && e.role.startsWith('NPC_'))!;
-    expect(npc).toBeDefined();
-    // Place NPC near door and shoot it with shield active
-    npc.progress = 0.7;
-    const hitShielded = fsm.fireAtLane(npc.lane);
-    expect(hitShielded.fired).toBe(true);
-    expect(fsm.economy.getShieldStacks()).toBe(0);
-    expect(fsm.getUnshieldedFriendlyFireCount()).toBe(0);
-
-    // Rescue NPC and close cleanly
-    npc.progress = 0.99;
-    fsm.update(0.1);
-    expect(fsm.getRescuedRealNpcsOnFloor()).toBeGreaterThanOrEqual(1);
-    // Push any other spawned NPCs out of abandoned zone or rescue them
-    for (const e of fsm.getEntities()) {
-      if (!e.isDisguised && e.role.startsWith('NPC_')) {
-        e.progress = 0.1;
-      }
+describe('FloorBlueprintGenerator (Floors 10..6)', () => {
+  it('generates valid 28x28 blueprints with >= 2 BFS-verified return loops', () => {
+    for (let floor = 10; floor >= 6; floor--) {
+      const bp = generateFloorBlueprint(floor, BRACKET_1, NPC_CONFIGS, 40, 4242);
+      expect(bp.size).toBe(28);
+      expect(bp.loopsVerified).toBe(true);
+      expect(bp.npcs.length).toBe(6);
+      expect(bp.vaultChests.length).toBe(1);
+      expect(bp.cablePath.length).toBeGreaterThan(4);
+      expect(bp.roomCount).toBeGreaterThanOrEqual(8);
     }
-    const coinsBefore = fsm.economy.getCoins();
-    expect(fsm.requestCloseDoor()).toBe(true);
-    fsm.update(0.6);
-    expect(fsm.getCurrentFloor()).toBe(49);
-    expect(fsm.getPerfectFloorStreak()).toBe(1);
-    expect(fsm.economy.getCoins()).toBe(coinsBefore + 20);
-    expect(fsm.getState()).toBe('SHOP_TRANSITION');
+  });
+});
+
+describe('ShoulderStackSystem', () => {
+  it('enforces super-linear multipliers (1.0x, 1.5x, 2.5x, 4.0x), drag cap, and noise ring', () => {
+    const stack = new ShoulderStackSystem(GAME_DATA.economy);
+    const makeNpc = (i: number, coins = 25) => ({
+      uid: `n${i}`,
+      entityId: 'NPC_BAL_01',
+      displayName: 'Ballerina',
+      role: 'NPC_Normal' as const,
+      coinReward: coins,
+      isGolden: false,
+      isMimic: false,
+      colorHex: '#34D399',
+    });
+
+    expect(stack.getPayoutMultiplier(1)).toBe(1.0);
+    expect(stack.getPayoutMultiplier(2)).toBe(1.5);
+    expect(stack.getPayoutMultiplier(3)).toBe(2.5);
+    expect(stack.getPayoutMultiplier(4)).toBe(4.0);
+    expect(stack.getPayoutMultiplier(6)).toBe(4.0);
+
+    expect(stack.getSpeedMultiplier(0)).toBe(1.0);
+    expect(stack.getSpeedMultiplier(1)).toBeCloseTo(0.95);
+    expect(stack.getSpeedMultiplier(3)).toBeCloseTo(0.85);
+    expect(stack.getSpeedMultiplier(5)).toBeCloseTo(0.85);
+
+    expect(stack.getNoiseRadiusTiles(0)).toBeCloseTo(3.5);
+    expect(stack.getNoiseRadiusTiles(2)).toBeCloseTo(7.1);
+
+    stack.pushNpc(makeNpc(1, 25), 4);
+    stack.pushNpc(makeNpc(2, 25), 4);
+    stack.pushNpc(makeNpc(3, 25), 4);
+    stack.pushNpc(makeNpc(4, 60), 4);
+    expect(stack.canPickUp(4)).toBe(false);
+
+    const banked = stack.bankAll();
+    expect(banked.baseCoins).toBe(135);
+    expect(banked.multiplier).toBe(4.0);
+    expect(banked.payoutCoins).toBe(540);
+    expect(stack.getCount()).toBe(0);
+  });
+});
+
+describe('TyrantAiSystem & AutoToolSystem', () => {
+  it('completes 1.0s 3-beat drywall telegraph and creates permanent DRYWALL_RUBBLE shortcut', () => {
+    const grid: TileType[][] = Array.from({ length: 10 }, () =>
+      Array.from({ length: 10 }, () => 'FLOOR' as TileType),
+    );
+    for (let r = 0; r < 10; r++) {
+      setTileAt(grid, 0, r, 'SOLID_CONCRETE');
+      setTileAt(grid, 9, r, 'SOLID_CONCRETE');
+      setTileAt(grid, 5, r, 'DRYWALL');
+    }
+    for (let c = 0; c < 10; c++) {
+      setTileAt(grid, c, 0, 'SOLID_CONCRETE');
+      setTileAt(grid, c, 9, 'SOLID_CONCRETE');
+    }
+    const tyrant = new TyrantAiSystem(TYRANT_CONFIG);
+    tyrant.spawn({ x: 4.5, z: 4.5 }, [], BRACKET_1);
+    tyrant.awaken();
+
+    const beats: number[] = [];
+    let breached = false;
+    for (let i = 0; i < 40; i++) {
+      tyrant.update(0.05, grid, 9, 7.5, 4.5, 5, true, false, {
+        onTelegraphBeat: (_c, _r, beat) => beats.push(beat),
+        onWallBreached: () => {
+          breached = true;
+        },
+      });
+      if (breached) break;
+    }
+    expect(beats).toContain(1);
+    expect(beats).toContain(2);
+    expect(breached).toBe(true);
+    expect(grid[4]?.[5]).toBe('DRYWALL_RUBBLE');
+    expect(isTileWalkable(grid[4]![5]!, 'PLAYER', true)).toBe(true);
   });
 
-  it('resolves Spread_3 sequentially with max 1 NPC_Shield consumed per NPC per volley', () => {
-    const fsm = new FloorStateMachine(GAME_DATA, { startFloor: 40, rng: () => 0.2 });
-    fsm.economy.addCoins(500);
-    fsm.economy.setWeaponLevelForTest(10);
-    fsm.economy.purchaseBuff('BUFF_SHIELD');
-    fsm.economy.purchaseBuff('BUFF_SHIELD');
-    expect(fsm.economy.getShieldStacks()).toBe(2);
+  it('auto-fires Banana Launcher within range and staggers Tyrant for 1.5s', () => {
+    const eco = new EconomyManager(GAME_DATA);
+    const tool = new AutoToolSystem(eco);
+    const tyrant = new TyrantAiSystem(TYRANT_CONFIG);
+    const grid: TileType[][] = Array.from({ length: 10 }, () =>
+      Array.from({ length: 10 }, () => 'FLOOR' as TileType),
+    );
+    tyrant.spawn({ x: 5.5, z: 4.5 }, [], BRACKET_1);
+    tyrant.awaken();
 
-    fsm.startFloor();
-    fsm.update(0.65);
-    const npc = fsm.getEntities().find((e) => !e.isDisguised && e.role.startsWith('NPC_'))!;
-    npc.lane = 0;
-    npc.progress = 0.95; // wide enough at close range to overlap multiple Spread_3 pellets
-    fsm.clearOtherEntitiesForTest(npc.uid);
-
-    const shot = fsm.fireAtLane(0);
-    expect(shot.fired).toBe(true);
-    expect(shot.projectiles.length).toBe(3);
-    expect(fsm.economy.getShieldStacks()).toBe(1);
+    const fired = tool.update(0.05, 3.0, 4.5, tyrant, grid, true);
+    expect(fired?.toolId).toBe('TOOL_BANANA');
+    expect(tyrant.state).toBe('STAGGERED');
+    expect(tool.isReady()).toBe(false);
   });
 
-  it('handles MON_DISG_01 60% tell pause (shootable) and pre-60% immediate enrage without shield cost', () => {
-    const fsm = new FloorStateMachine(GAME_DATA, { startFloor: 40, rng: () => 0.01 });
-    fsm.economy.addCoins(200);
-    fsm.economy.purchaseBuff('BUFF_SHIELD');
-    fsm.startFloor();
-    fsm.update(0.65);
+  it('stops Tyrant outside DOOR_GATE when player stands on ELEVATOR_PAD', () => {
+    const bp = generateFloorBlueprint(10, BRACKET_1, NPC_CONFIGS, 40, 999);
+    const tyrant = new TyrantAiSystem(TYRANT_CONFIG);
+    tyrant.spawn({ x: 14.5, z: bp.doorGateRow - 2.5 }, [], BRACKET_1);
+    tyrant.awaken();
+    for (let i = 0; i < 60; i++) {
+      tyrant.update(0.05, bp.grid, bp.doorGateRow, 14.5, bp.doorGateRow + 1.5, 5, true, false);
+    }
+    expect(tyrant.z).toBeLessThan(bp.doorGateRow);
+  });
+});
 
-    const mimic = fsm.spawnEntityByIdForTest('MON_DISG_01', 0, 0.35)!;
-    // Shoot pre-60% -> does NOT consume NPC_Shield, enrages immediately to 0.26
-    fsm.fireAtLane(0);
-    expect(fsm.economy.getShieldStacks()).toBe(1);
-    expect(mimic.mimicState).toBe('ENRAGED');
-    expect(mimic.effectiveSpeed).toBeCloseTo(0.26, 3);
+describe('ExtractionStateMachine (Adjustments #1 & #2 & Save Budget)', () => {
+  it('enforces Suit Plating FIRST, then top-NPC knock-off, then BREACH_CRITICAL (Adjustment #1)', () => {
+    const fsm = new ExtractionStateMachine(GAME_DATA, {
+      startFloor: 10,
+      targetVictoryFloor: 5,
+      runSeed: 555,
+    });
+    fsm.economy.setUpgradeLevelForTest('UPG_SHIELD', 1);
+    fsm.economy.setUpgradeLevelForTest('UPG_CARRY', 1);
+    fsm.stack.pushNpc(
+      {
+        uid: 'a',
+        entityId: 'NPC_BAL_01',
+        displayName: 'Ballerina',
+        role: 'NPC_Normal',
+        coinReward: 25,
+        isGolden: false,
+        isMimic: false,
+        colorHex: '#34D399',
+      },
+      3,
+    );
 
-    const mimic2 = fsm.spawnEntityByIdForTest('MON_DISG_01', 1, 0.59)!;
-    fsm.update(0.35);
-    expect(mimic2.mimicState).toBe('TELL');
-    expect(mimic2.progress).toBeCloseTo(0.6, 1);
-    const hpBefore = mimic2.hp;
-    // Shootable during 1.5s tell once weapon cooldown clears
-    const tellShot = fsm.fireAtLane(1);
-    expect(tellShot.fired).toBe(true);
-    expect(mimic2.hp).toBeLessThan(hpBefore);
+    // Swipe 1: Suit Plating absorbs FIRST; carried stack preserved intact.
+    fsm.forceSwipeForTest();
+    expect(fsm.economy.getCurrentSuitPlating()).toBe(0);
+    expect(fsm.stack.getCount()).toBe(1);
+    expect(fsm.getPlayerIFramesSec()).toBeCloseTo(1.0);
+
+    // Swipe 2: 0 Plating, 1 carried NPC -> knocks off top NPC (still non-fatal).
+    fsm.forceSwipeForTest();
+    expect(fsm.stack.getCount()).toBe(0);
+    expect(fsm.getState()).not.toBe('BREACH_CRITICAL');
+
+    // Swipe 3: 0 Plating, 0 carried NPC -> triggers BREACH_CRITICAL.
+    fsm.forceSwipeForTest();
+    expect(fsm.getState()).toBe('BREACH_CRITICAL');
   });
 
-  it('awards Close-Call (+15c) and Hair\'s Breadth (+30c) and triggers bracket KNIFE offer on 41->40', () => {
-    const fsm = new FloorStateMachine(GAME_DATA, { startFloor: 41, rng: () => 0.5 });
-    fsm.startFloor();
-    fsm.update(0.65);
-    const npc = fsm.getEntities().find((e) => !e.isDisguised && e.role.startsWith('NPC_'))!;
-    npc.progress = 0.99;
-    fsm.update(0.1);
+  it('locks threshold against Tyrant swipes immediately on DOOR_CLOSING (Adjustment #2)', () => {
+    const fsm = new ExtractionStateMachine(GAME_DATA, {
+      startFloor: 10,
+      targetVictoryFloor: 5,
+      runSeed: 123,
+    });
+    fsm.forcePullFuseForTest();
+    fsm.warpToElevatorPadForQa();
+    expect(fsm.canCloseDoor()).toBe(true);
 
-    // Spawn a monster at 0.76 for Close-Call (+15c)
-    fsm.spawnEntityByIdForTest('MON_TUNG_01', 1, 0.76);
-    const before = fsm.economy.getCoins();
-    expect(fsm.requestCloseDoor()).toBe(true);
-    fsm.update(0.6);
+    // Place Tyrant right at the outer DOOR_GATE edge within swipe range.
+    fsm.tyrant.x = fsm.playerX;
+    fsm.tyrant.z = fsm.getBlueprint().doorGateRow - 0.5;
+    fsm.tyrant.state = 'PURSUING';
 
-    expect(fsm.getCurrentFloor()).toBe(40);
-    expect(fsm.getPendingBracketOfferId()).toBe('KNIFE');
-    // +15c Close Call + +20c Perfect Floor = +35c
-    expect(fsm.economy.getCoins()).toBeGreaterThanOrEqual(before + 35);
-  });
-
-  it('repels and freezes all corridor monsters on Knife breach save without double breach', () => {
-    const fsm = new FloorStateMachine(GAME_DATA, { startFloor: 45, rng: () => 0.5 });
-    fsm.economy.addCoins(400);
-    fsm.economy.purchaseBuff('BUFF_KNIFE');
-    fsm.startFloor();
-    fsm.update(0.65);
-
-    const m1 = fsm.spawnEntityByIdForTest('MON_TUNG_01', -1, 0.99)!;
-    const m2 = fsm.spawnEntityByIdForTest('MON_TUNG_01', 1, 0.99)!;
-    fsm.update(0.1);
-
-    // Knife auto-repelled both monsters and forced DOOR_CLOSING
+    expect(fsm.triggerCloseDoor()).toBe(true);
     expect(fsm.getState()).toBe('DOOR_CLOSING');
-    expect(fsm.economy.hasKnife()).toBe(false);
-    expect(m1.progress).toBeLessThan(0.7);
-    expect(m2.progress).toBeLessThan(0.7);
 
-    fsm.update(0.6);
-    expect(fsm.getCurrentFloor()).toBe(44);
-    expect(fsm.getState()).toBe('SHOP_TRANSITION');
+    for (let i = 0; i < 6; i++) {
+      fsm.update(0.05, 0, 0);
+    }
+    expect(fsm.getState()).not.toBe('BREACH_CRITICAL');
+    expect(fsm.getState()).not.toBe('GAME_OVER');
   });
 
-  it('sets Hairs Breadth (+30c) when closing safely with MON_UNK_01 >= 0.80', () => {
-    const fsm = new FloorStateMachine(GAME_DATA, { startFloor: 50, rng: () => 0.5 });
-    fsm.economy.addCoins(500);
-    fsm.economy.purchaseBuff('BUFF_MOTOR');
-    fsm.economy.purchaseBuff('BUFF_MOTOR'); // 260ms door close
-    fsm.startFloor();
-    fsm.update(0.65);
-    const npc = fsm.getEntities().find((e) => !e.isDisguised && e.role.startsWith('NPC_'))!;
-    npc.progress = 0.99;
-    fsm.update(0.1);
+  it('supports multi-trip pad banking without auto-ending and reaches Phase A VICTORY after Floor 6', () => {
+    const fsm = new ExtractionStateMachine(GAME_DATA, {
+      startFloor: 6,
+      targetVictoryFloor: 5,
+      runSeed: 777,
+    });
+    fsm.forcePullFuseForTest();
+    fsm.stack.pushNpc(
+      {
+        uid: 'x1',
+        entityId: 'NPC_BAL_01',
+        displayName: 'Ballerina',
+        role: 'NPC_Normal',
+        coinReward: 25,
+        isGolden: false,
+        isMimic: false,
+        colorHex: '#34D399',
+      },
+      2,
+    );
+    fsm.warpToElevatorPadForQa();
+    expect(fsm.economy.getCoins()).toBe(25);
+    expect(fsm.getState()).toBe('EXTRACTION_UNLOCKED');
 
-    const stalker = fsm.spawnEntityByIdForTest('MON_UNK_01', 0, 0.82)!;
-    expect(stalker.effectiveSpeed).toBeCloseTo(1 / 3.5, 4);
-    const coinsBefore = fsm.economy.getCoins();
-    expect(fsm.requestCloseDoor()).toBe(true);
-    fsm.update(0.3);
+    expect(fsm.triggerCloseDoor()).toBe(true);
+    for (let i = 0; i < 15; i++) {
+      fsm.update(0.05, 0, 0);
+    }
+    expect(fsm.getState()).toBe('VICTORY');
+    expect(fsm.getCurrentFloor()).toBe(5);
+  });
 
-    expect(fsm.getLastFloorSummary().hairsBreadthBonus).toBe(30);
-    expect(fsm.economy.getCoins()).toBeGreaterThanOrEqual(coinsBefore + 30);
+  it('keeps RunSaveData v3 compact and strictly <= 2048 UTF-8 bytes', () => {
+    const fsm = new ExtractionStateMachine(GAME_DATA, {
+      startFloor: 10,
+      targetVictoryFloor: 5,
+    });
+    const save = fsm.buildSaveData(true);
+    expect(save.schemaVersion).toBe(3);
+    const bytes = getUtf8ByteLength(JSON.stringify({ schemaVersion: 3, bestScore: 99999, activeRun: save }));
+    expect(bytes).toBeLessThanOrEqual(2048);
+    expect(bytes).toBeLessThan(500);
   });
 });
