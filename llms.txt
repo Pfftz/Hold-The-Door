@@ -1,0 +1,64 @@
+# Hold The Door! (Spec v3 Pivot, Codename: FLOOR 50)
+
+> Slanted top-down 3D Arcade-Idle Mascot-Horror floor extraction game targeting YouTube Playables (`720x1280` portrait, Phaser `4.3.0` `World3D`, strict TypeScript, Vite `base: './'`, 10 spacious multi-room floors). Spec v3 is locked in `docs/SPEC.md`; `src/` currently still holds the verified v2 baseline pending Phase A confirmation.
+
+## Root Docs & Project Config
+
+- `AGENTS.md`: Spec v3 coding standards, Phaser 4 / `world3d` skills requirement, architectural boundaries, Antislop Mode 1 rules, and MCP routing profile.
+- `BRAIN.md`: Active working memory, locked Spec v3 pivot decisions, repo reuse matrix, and Phase A / Phase B checklists.
+- `CHANGELOG.md`: Keep a Changelog milestone and release history (including Spec v3 pivot lock).
+- `llms.txt`: Root repository file map for coding agents (never place inside `public/`).
+- `docs/SPEC.md`: Authoritative Spec v3 Single Source of Truth (10 spacious floors, `World3D` diorama, 3-Ring Fuse loop, Vertical Shoulder Stack, Wall-Smashing Tyrant, Banana Launcher -> Super Foam Blower, Phase A/B gates).
+- `.agents/rules/antigravity-rtk-rules.md`: RTK CLI token compression instructions for Antigravity.
+- `.gitignore`: Git exclusions for secrets, dependencies, build outputs, local `graphify` directories, and local `.agents/skills/`.
+- `package.json`: Project manifest and scripts (`dev`, `build`, `preview`, `typecheck`, `test`).
+- `tsconfig.json`: Strict TypeScript compiler config (`strict`, `noUnusedLocals`, `noUnusedParameters`, `noUncheckedIndexedAccess`).
+- `vite.config.ts`: Vite bundler config (`base: './'`, `phaser` manual chunk) plus inline Vitest config.
+- `index.html`: Minimal portrait host page loading YouTube Playables `game_api/v1` SDK bridge before `/src/main.ts`.
+
+## Currently Existing `src/` & `tests/` Files (Untouched v2 Baseline)
+
+### Keep Untouched (~40% Reusable Infrastructure)
+
+- `src/main.ts`: Phaser 4 bootstrap, `gameSession` callback wiring, first-gesture audio unlock, and `visibilitychange` handling.
+- `src/vite-env.d.ts`: Vite client type declarations for `import.meta.env`.
+- `src/config/gameConfig.ts`: Viewport (`720x1280`), `Phaser.AUTO`, `Phaser.Scale.FIT`, `CENTER_BOTH`, `sdfShapes: true`, and 6-scene registration.
+- `src/services/PlatformService.ts`: `YouTubePlayablesAdapter` (`IN_PLAYABLES_ENV`), `LocalMockAdapter`, `loadData` barrier, pause-reason stack, and `sendScore`.
+- `src/services/RewardService.ts`: Decoupled reward handler for standalone MVP play.
+- `src/services/AudioService.ts`: Procedural WebAudio synth synced to platform audio/pause state with zero external audio files.
+- `src/services/EventBus.ts`: Typed pub/sub emitter for scene-to-HUD events and diegetic signals.
+- `src/scenes/uiHelpers.ts`: Shared Phaser 4 SDF button helper enforcing `>= 88x88` logical tap targets and `#FBBF24` focus rings.
+- `src/scenes/BootScene.ts`: Minimal boot frame triggering `firstFrameReady()`.
+- `src/scenes/PreloadScene.ts`: Schema validation and `PlatformService.initAndLoad()` barrier.
+
+### Adapt in Spec v3 Phase A (Keep Shell, Update Schema/Fields)
+
+- `src/game/gameSession.ts`: Shared runtime coordinator and HUD snapshot builder.
+- `src/data/entities.json`, `src/data/weapons.json`, `src/data/buffs.json`, `src/data/floor_pacing.json`, `src/data/economy.json`, `src/data/index.ts`: Existing v2 balance tables and runtime validator.
+- `src/types/schema.ts`: Existing v2 strict TypeScript contracts (`RunSaveData` v2).
+- `src/systems/EconomyManager.ts`: Existing v2 economy controller (`cost(n) = 20 + 8n + n^2`).
+- `src/scenes/MenuScene.ts`: Existing title scene triggering `gameReady()`, Continue/New Run, Audio status.
+- `src/scenes/HudScene.ts`: Existing parallel HUD overlay (`CLOSE [E]`, modals, DEV QA strip).
+- `src/scenes/ShopScene.ts`: Existing between-floor upgrade overlay.
+
+### Existing v2 Stationary Gallery Files (Slated for Phase A Replacement)
+
+- `src/systems/CorridorProjection.ts`: v2 corridor lane math & swept collision.
+- `src/systems/FloorStateMachine.ts`: v2 elevator gallery FSM.
+- `src/systems/ThreatSystem.ts`: v2 0-100 Threat Meter.
+- `src/systems/SpawnDirector.ts`: v2 staggered gallery wave spawner.
+- `src/entities/BaseEntity.ts`, `src/entities/NpcEntity.ts`, `src/entities/MonsterEntity.ts`, `src/entities/Projectile.ts`: v2 pooled 2D gallery containers.
+- `src/scenes/ElevatorScene.ts`: v2 4-layer 2.5D stationary gallery gameplay scene.
+- `tests/systems.test.ts`: 19 existing Vitest unit tests for the untouched v2 systems.
+
+## Planned Spec v3 Modules (Not Yet Implemented)
+
+- `[Planned: Phase A]` `src/data/tools.json`, `src/data/upgrades.json` (replace `weapons.json` / `buffs.json`).
+- `[Planned: Phase A]` `src/systems/GridCollisionSystem.ts`: Pure-TS 2D tile grid & sliding circle-vs-tile collision.
+- `[Planned: Phase A]` `src/systems/FloorBlueprintGenerator.ts`: Deterministic `28x28` Ring 1/2/3 generator (`>= 2` BFS-verified loops).
+- `[Planned: Phase A]` `src/systems/ShoulderStackSystem.ts`: Vertical shoulder stack (`1.0x / 1.5x / 2.5x / 4.0x`, `-5%/NPC` drag cap `-15%`, noise ring).
+- `[Planned: Phase A]` `src/systems/TyrantAiSystem.ts`: Wall-Smashing Tyrant AI (`1.0s` 3-beat telegraph -> `DRYWALL_RUBBLE` shortcut).
+- `[Planned: Phase A]` `src/systems/AutoToolSystem.ts`: Cooldown auto-firing stun tool (Tier 0 `Banana Launcher`).
+- `[Planned: Phase A]` `src/systems/ExtractionStateMachine.ts`: Anti-skip Fuse-unlock extraction FSM & Clean Sweep settlement.
+- `[Planned: Phase A]` `src/entities/World3DAssets.ts`, `src/entities/RubblePool3D.ts`: Pooled `World3D` primitive rigs & `<= 24` tumbling drywall chunks.
+- `[Planned: Phase B]` Bracket 2 `30x30` floors (`Floors 5-1`), Tier 10 `Super Foam Blower` hazard clearing, `NPC_MIMIC_01` Impostor-on-Your-Back + `DROP [Q]`.

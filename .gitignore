@@ -1,0 +1,24 @@
+# Environment & secrets
+.env
+.env.*
+!.env*.example
+
+# Dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+
+# Local agent knowledge graph & vendor skills (strictly local, never tracked)
+graphify-out/
+.graphify/
+.agents/skills/
+
+# OS, logs, and editor artifacts
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+*.local
+.vscode/*
+!.vscode/extensions.json
+.idea/

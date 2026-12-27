@@ -1,0 +1,28 @@
+[
+  {
+    "tierLevel": 0,
+    "name": "Banana",
+    "projectileBehavior": "Single_Slow",
+    "tierMultiplier": 1.0,
+    "fireRateMs": 320,
+    "noisePerShot": 2.5,
+    "projectileSpeedPxPerSec": 2000,
+    "pelletAnglesDeg": [0],
+    "pelletDamageRatio": 1.0,
+    "sfxKey": "synth_banana",
+    "shopWarningNote": null
+  },
+  {
+    "tierLevel": 10,
+    "name": "Flip-Flop",
+    "projectileBehavior": "Spread_3",
+    "tierMultiplier": 1.25,
+    "fireRateMs": 380,
+    "noisePerShot": 3.5,
+    "projectileSpeedPxPerSec": 2000,
+    "pelletAnglesDeg": [-9, 0, 9],
+    "pelletDamageRatio": 0.67,
+    "sfxKey": "synth_slap",
+    "shopWarningNote": "3-pellet spread (+-9 deg): high burst, watch nearby NPCs"
+  }
+]

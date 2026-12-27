@@ -1,0 +1,39 @@
+[
+  {
+    "bracketName": "Lantai 50-41",
+    "floorStart": 50,
+    "floorEnd": 41,
+    "allowedEntityIds": [
+      "NPC_BAL_01",
+      "NPC_AMMO_01",
+      "NPC_TREAS_01",
+      "MON_TUNG_01",
+      "MON_UNK_01"
+    ],
+    "threatPerSec": 4,
+    "waveIntervalSec": 4.5,
+    "chaseLeadSec": 1.7,
+    "disguiseChancePct": 0,
+    "unkillableRushSec": 3.5,
+    "enemyHpMultiplier": 1.0
+  },
+  {
+    "bracketName": "Lantai 40-31",
+    "floorStart": 40,
+    "floorEnd": 31,
+    "allowedEntityIds": [
+      "NPC_BAL_01",
+      "NPC_AMMO_01",
+      "NPC_TREAS_01",
+      "MON_TUNG_01",
+      "MON_DISG_01",
+      "MON_UNK_01"
+    ],
+    "threatPerSec": 5,
+    "waveIntervalSec": 4.0,
+    "chaseLeadSec": 1.7,
+    "disguiseChancePct": 15,
+    "unkillableRushSec": 3.2,
+    "enemyHpMultiplier": 1.4
+  }
+]
