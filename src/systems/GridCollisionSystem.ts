@@ -1,16 +1,30 @@
 import type { GridCell, TileType, Vec2, WalkActor } from '../types/schema';
 
+export function isDestructibleByTyrant(tile: TileType): boolean {
+  return (
+    tile === 'DRYWALL' ||
+    tile === 'GLASS_WALL' ||
+    tile === 'VAULT_DESK' ||
+    tile === 'SEC_DOOR_CLOSED'
+  );
+}
+
 export function isTileWalkable(
   tile: TileType,
   actor: WalkActor,
   doorGateOpen: boolean,
+  isVaulting = false,
 ): boolean {
   switch (tile) {
     case 'FLOOR':
     case 'DRYWALL_RUBBLE':
+    case 'SEC_DOOR_OPEN':
     case 'HAZARD_FIRE':
     case 'HAZARD_STEAM':
       return true;
+    case 'VAULT_DESK':
+      // Player can vault over desks during Adrenaline Dash; Tyrant must smash them.
+      return actor === 'PLAYER' && isVaulting;
     case 'ELEVATOR_PAD':
       // Tyrant is strictly barred from entering the elevator cab.
       return actor === 'PLAYER';
@@ -19,6 +33,7 @@ export function isTileWalkable(
     case 'SOLID_CONCRETE':
     case 'DRYWALL':
     case 'GLASS_WALL':
+    case 'SEC_DOOR_CLOSED':
       return false;
   }
 }
@@ -58,6 +73,32 @@ export function setTileAt(
   return true;
 }
 
+export function hasLineOfSight(
+  grid: TileType[][],
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number,
+  seeThroughGlass = true,
+): boolean {
+  const dist = Math.hypot(x2 - x1, z2 - z1);
+  if (dist < 0.05) {
+    return true;
+  }
+  const steps = Math.ceil(dist / 0.25);
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const tile = getTileAtWorld(grid, x1 + (x2 - x1) * t, z1 + (z2 - z1) * t);
+    if (tile === 'SOLID_CONCRETE' || tile === 'DRYWALL' || tile === 'SEC_DOOR_CLOSED') {
+      return false;
+    }
+    if (!seeThroughGlass && tile === 'GLASS_WALL') {
+      return false;
+    }
+  }
+  return true;
+}
+
 function resolveCircleVsTileOverlaps(
   grid: TileType[][],
   x: number,
@@ -65,6 +106,7 @@ function resolveCircleVsTileOverlaps(
   radius: number,
   actor: WalkActor,
   doorGateOpen: boolean,
+  isVaulting: boolean,
 ): Vec2 {
   let outX = x;
   let outZ = z;
@@ -76,7 +118,7 @@ function resolveCircleVsTileOverlaps(
   for (let row = minRow; row <= maxRow; row++) {
     for (let col = minCol; col <= maxCol; col++) {
       const tile = getTileAt(grid, col, row);
-      if (isTileWalkable(tile, actor, doorGateOpen)) {
+      if (isTileWalkable(tile, actor, doorGateOpen, isVaulting)) {
         continue;
       }
 
@@ -112,9 +154,6 @@ function resolveCircleVsTileOverlaps(
   return { x: outX, z: outZ };
 }
 
-/**
- * Axis-separated sub-stepped circle-vs-tile collision for snag-free corner sliding.
- */
 export function resolveCircleGridMove(
   grid: TileType[][],
   x: number,
@@ -124,6 +163,7 @@ export function resolveCircleGridMove(
   radius: number,
   actor: WalkActor,
   doorGateOpen: boolean,
+  isVaulting = false,
 ): Vec2 {
   const maxDelta = Math.max(Math.abs(dx), Math.abs(dz));
   const steps = Math.max(1, Math.ceil(maxDelta / 0.22));
@@ -141,6 +181,7 @@ export function resolveCircleGridMove(
       radius,
       actor,
       doorGateOpen,
+      isVaulting,
     );
     curX = afterX.x;
     curZ = afterX.z;
@@ -152,6 +193,7 @@ export function resolveCircleGridMove(
       radius,
       actor,
       doorGateOpen,
+      isVaulting,
     );
     curX = afterZ.x;
     curZ = afterZ.z;
@@ -163,7 +205,7 @@ export function resolveCircleGridMove(
 export interface PathSearchOptions {
   actor: WalkActor;
   doorGateOpen: boolean;
-  drywallCost?: number | null;
+  destructibleCosts?: Partial<Record<TileType, number>>;
   blockedCellPredicate?: (col: number, row: number) => boolean;
 }
 
@@ -207,15 +249,16 @@ export function findGridPath(
     return null;
   }
 
+  const weighted = options.destructibleCosts !== undefined;
   dist[startIdx] = 0;
   const queue: number[] = [startIdx];
 
   while (queue.length > 0) {
-    let bestPos = 0;
     let bestIdx = queue[0] ?? -1;
     let bestDist = dist[bestIdx] ?? Infinity;
 
-    if (options.drywallCost != null && queue.length > 1) {
+    if (weighted && queue.length > 1) {
+      let bestPos = 0;
       for (let i = 1; i < queue.length; i++) {
         const candidate = queue[i] ?? -1;
         const d = dist[candidate] ?? Infinity;
@@ -249,9 +292,10 @@ export function findGridPath(
 
       const tile = getTileAt(grid, nc, nr);
       let stepCost = 1;
-      if (!isTileWalkable(tile, options.actor, options.doorGateOpen)) {
-        if (tile === 'DRYWALL' && options.drywallCost != null) {
-          stepCost = options.drywallCost;
+      if (!isTileWalkable(tile, options.actor, options.doorGateOpen, false)) {
+        const overrideCost = options.destructibleCosts?.[tile];
+        if (overrideCost !== undefined) {
+          stepCost = overrideCost;
         } else {
           continue;
         }

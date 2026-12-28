@@ -3,11 +3,20 @@ export type TileType =
   | 'DRYWALL'
   | 'DRYWALL_RUBBLE'
   | 'GLASS_WALL'
+  | 'VAULT_DESK'
+  | 'SEC_DOOR_OPEN'
+  | 'SEC_DOOR_CLOSED'
   | 'FLOOR'
   | 'ELEVATOR_PAD'
   | 'DOOR_GATE'
   | 'HAZARD_FIRE'
   | 'HAZARD_STEAM';
+
+export type FloorArchetype =
+  | 'CUBICLE_MAZE'
+  | 'CENTRAL_ATRIUM'
+  | 'VAULT_WINGS'
+  | 'QUARANTINE_LAB';
 
 export type WalkActor = 'PLAYER' | 'TYRANT';
 
@@ -22,11 +31,14 @@ export type ExtractionState =
   | 'GAME_OVER';
 
 export type TyrantState =
-  | 'DORMANT_PATROL'
+  | 'PATROL_GUARD'
+  | 'INVESTIGATE_DECOY'
   | 'PURSUING'
+  | 'LUNGE_WINDUP'
+  | 'LUNGING'
   | 'WALL_TELEGRAPH'
-  | 'STAGGERED'
-  | 'SWIPE_RECOVERY';
+  | 'SWIPE_RECOVERY'
+  | 'STAGGERED';
 
 export type RewardType = 'REVIVE' | 'SECOND_CHANCE' | 'BONUS_COINS';
 
@@ -73,7 +85,18 @@ export interface TyrantEntityConfig {
   alarmMaxSpeedMult: number;
   alarmRampDurationSec: number;
   wallTelegraphSec: number;
+  glassTelegraphSec: number;
+  deskTelegraphSec: number;
+  secDoorTelegraphSec: number;
   shortcutSavingsTiles: number;
+  lungeWindupSec: number;
+  lungeDurationSec: number;
+  lungeSpeedMult: number;
+  lungeCooldownSec: number;
+  lungeMinDistTiles: number;
+  lungeMaxDistTiles: number;
+  sightRangeLitTiles: number;
+  sightRangeDarkTiles: number;
   swipeRangeTiles: number;
   swipeRecoverySec: number;
   unlockFloor: number;
@@ -87,16 +110,15 @@ export interface ToolConfig {
   tierLevel: number;
   id: string;
   name: string;
-  baseCooldownMs: number;
-  cooldownStepMs: number;
-  minCooldownMs: number;
-  baseTriggerRadiusTiles: number;
-  radiusStepTiles: number;
-  staggerDurationSec: number;
-  postStaggerSlowMult: number;
-  postStaggerSlowSec: number;
-  knockbackTiles: number;
+  baseCharges: number;
+  baseLureDurationSec: number;
+  lureDurationStepSec: number;
+  baseLureRadiusTiles: number;
+  lureRadiusStepTiles: number;
+  throwDistanceTiles: number;
+  throwCooldownMs: number;
   clearsHazards: boolean;
+  detonationBlindSec: number;
   sfxKey: string;
   description: string;
 }
@@ -145,6 +167,13 @@ export interface EconomyConfig {
   maxCarrySpeedPenalty: number;
   baseNoiseRadiusTiles: number;
   noiseRadiusPerCarriedNpc: number;
+  dashDurationSec: number;
+  dashSpeedMult: number;
+  dashBaseCooldownSec: number;
+  dashCooldownReductionPerSpeedLvSec: number;
+  dashMinCooldownSec: number;
+  secDoorInteractRadiusTiles: number;
+  stalkerDreadRadiusTiles: number;
   upgradeCostBase: number;
   upgradeCostLinear: number;
   upgradeCostQuad: number;
@@ -169,6 +198,9 @@ export interface EconomyConfig {
   joystickMaxRadiusPx: number;
   maxRubblePool: number;
   maxActivePointLights: number;
+  crawlerGraceSec: number;
+  crawlerSnatchRangeTiles: number;
+  crawlerSpeedTilesPerSec: number;
 }
 
 export interface RunSaveData {

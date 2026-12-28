@@ -55,7 +55,7 @@ export class MenuScene extends Phaser.Scene {
       .text(
         width / 2,
         368,
-        'Phase A Diorama Prototype (Floors 10 to 6)\nPull the Ring 2 Fuse. Stack survivors on your shoulders. Outrun the Wall-Smasher.',
+        'Phase A.3 Extraction Prototype (Floors 10 to 6)\nPull the Fuse (lights out!). Rescue survivors. Dash, vault desks & toss decoys.',
         {
           fontFamily: 'system-ui, -apple-system, sans-serif',
           fontSize: '19px',
@@ -180,7 +180,7 @@ export class MenuScene extends Phaser.Scene {
       .text(
         width / 2,
         1120,
-        'Drag Anywhere: Move  |  Auto-Pickup & Auto-Banana\nKeys: WASD/Arrows Move  |  E/Enter: Close Door  |  Esc: Pause',
+        'Drag / WASD: Move  |  Space: Dash & Vault  |  Q: Noise Decoy\nE / Enter: Slam Door or Close Lift  |  Esc: Pause',
         {
           fontFamily: 'system-ui, -apple-system, sans-serif',
           fontSize: '16px',

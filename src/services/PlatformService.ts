@@ -318,6 +318,10 @@ export class PlatformService {
     return this.pauseReasons.size > 0;
   }
 
+  public hasPauseReason(reason: PauseReason): boolean {
+    return this.pauseReasons.has(reason);
+  }
+
   public addPauseReason(reason: PauseReason): void {
     const wasPaused = this.isPaused();
     this.pauseReasons.add(reason);

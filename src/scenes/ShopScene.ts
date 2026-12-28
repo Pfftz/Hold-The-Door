@@ -48,7 +48,7 @@ export class ShopScene extends Phaser.Scene {
     const rows: Array<{ id: UpgradeId; y: number; fill: number; border: number }> = [
       { id: 'UPG_SPEED', y: 274, fill: 0x0c4a6e, border: 0x38bdf8 },
       { id: 'UPG_CARRY', y: 404, fill: 0x064e3b, border: 0x34d399 },
-      { id: 'UPG_TOOL', y: 534, fill: 0x451a03, border: 0xfbbf24 },
+      { id: 'UPG_TOOL', y: 534, fill: 0x451a03, border: 0xf97316 },
       { id: 'UPG_SHIELD', y: 664, fill: 0x1e2636, border: 0x38bdf8 },
       { id: 'UPG_WINCH_RADAR', y: 794, fill: 0x1e2636, border: 0xfbbf24 },
     ];
@@ -63,7 +63,7 @@ export class ShopScene extends Phaser.Scene {
         sublabel: '',
         fillColor: row.fill,
         borderColor: row.border,
-        fontSize: 21,
+        fontSize: 20,
         onPress: () => {
           if (gameSession.economy.purchaseUpgrade(row.id)) {
             void platformService.saveActiveRun(gameSession.buildSaveData(true));
@@ -79,7 +79,7 @@ export class ShopScene extends Phaser.Scene {
       .text(
         360,
         904,
-        'Formula: cost(n) = 20 + 8n + n^2  |  Lv0 -> Lv10 = 845c\nSweep all NPCs for +40c bonus and +1 repaired Suit Plate.',
+        'Formula: cost(n) = 20 + 8n + n^2  |  Every floor generates a new map.\nSweep all NPCs for +40c bonus. First survivor delivery repairs one Suit Plate.',
         {
           fontFamily: 'system-ui, -apple-system, sans-serif',
           fontSize: '16px',

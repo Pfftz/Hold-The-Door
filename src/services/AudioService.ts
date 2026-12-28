@@ -1,10 +1,15 @@
 import { PlatformService, platformService } from './PlatformService';
 
 export type SfxId =
-  | 'synth_banana'
-  | 'synth_foam'
+  | 'dash_whoosh'
+  | 'decoy_toss'
+  | 'decoy_ping'
   | 'wall_crack'
   | 'wall_smash'
+  | 'glass_shatter'
+  | 'sec_door_slam'
+  | 'lunge_roar'
+  | 'power_outage'
   | 'fuse_pull'
   | 'stack_bank'
   | 'knock_off'
@@ -15,33 +20,34 @@ export type SfxId =
   | 'breach_repel'
   | 'ui_click';
 
+const UI_PERMITTED_SFX = new Set<SfxId>(['ui_click', 'stack_bank', 'pickup', 'door_slam']);
+
 export class AudioService {
   private readonly platform: PlatformService;
   private ctx: AudioContext | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
   private unlocked = false;
-  private threatMode: 'OFF' | 'WARNING' | 'CRITICAL' = 'OFF';
-  private humOsc: OscillatorNode | null = null;
-  private humGain: GainNode | null = null;
-  private footstepIntervalId: number | null = null;
+  private hidden = false;
+  private footstepTimerSec = 0.6;
+  private heartbeatTimerSec = 0.9;
 
   constructor(platform: PlatformService = platformService) {
     this.platform = platform;
 
     this.platform.subscribeAudioEnabled((enabled) => {
       if (!enabled) {
-        this.stopThreatLoops();
-      } else if (this.unlocked && !this.platform.isPaused()) {
-        this.syncThreatLoop(this.threatMode);
+        void this.ctx?.suspend();
+      } else if (this.unlocked && !this.platform.hasPauseReason('PLATFORM') && !this.hidden) {
+        void this.ctx?.resume();
       }
     });
 
-    this.platform.subscribePauseState((paused) => {
-      if (paused) {
-        this.stopThreatLoops();
+    this.platform.subscribePauseState(() => {
+      // Only suspend the AudioContext on PLATFORM pause so Shop/Pause UI clicks stay audible.
+      if (this.platform.hasPauseReason('PLATFORM')) {
         void this.ctx?.suspend();
-      } else if (this.unlocked && this.platform.isAudioEnabled()) {
+      } else if (this.unlocked && this.platform.isAudioEnabled() && !this.hidden) {
         void this.ctx?.resume();
-        this.syncThreatLoop(this.threatMode);
       }
     });
   }
@@ -57,104 +63,212 @@ export class AudioService {
           return;
         }
         this.ctx = new AudioCtor();
+        this.buildNoiseBuffer(this.ctx);
       }
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state === 'suspended' && !this.platform.hasPauseReason('PLATFORM') && !this.hidden) {
         void this.ctx.resume();
       }
       this.unlocked = true;
-      if (!this.platform.isPaused() && this.threatMode !== 'OFF') {
-        this.syncThreatLoop(this.threatMode);
-      }
     } catch {
       this.unlocked = false;
     }
   }
 
   public handleVisibilityHidden(hidden: boolean): void {
+    this.hidden = hidden;
     if (hidden) {
-      this.stopThreatLoops();
       void this.ctx?.suspend();
-    } else if (this.unlocked && this.platform.isAudioEnabled() && !this.platform.isPaused()) {
+    } else if (this.unlocked && this.platform.isAudioEnabled() && !this.platform.hasPauseReason('PLATFORM')) {
       void this.ctx?.resume();
-      this.syncThreatLoop(this.threatMode);
     }
   }
 
-  public setThreatMode(mode: 'OFF' | 'WARNING' | 'CRITICAL'): void {
-    if (this.threatMode === mode) {
+  /**
+   * Frame-driven spatial dread audio: heavy distance-scaled footsteps + heartbeat.
+   */
+  public updateSpatialThreat(
+    dt: number,
+    distTiles: number,
+    awake: boolean,
+    powerOutage: boolean,
+  ): void {
+    if (dt <= 0 || this.platform.isPaused() || this.hidden || !this.platform.isAudioEnabled()) {
       return;
     }
-    this.threatMode = mode;
-    this.syncThreatLoop(mode);
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') {
+      return;
+    }
+
+    const maxHearDist = awake ? 18 : 11;
+    if (distTiles <= maxHearDist) {
+      const closeness = Math.max(0.1, Math.min(1, 1 - distTiles / maxHearDist));
+      const cadence = awake ? 0.86 - closeness * 0.52 : 1.05 - closeness * 0.35;
+      this.footstepTimerSec -= dt;
+      if (this.footstepTimerSec <= 0) {
+        this.footstepTimerSec = Math.max(0.3, cadence);
+        const gain = (powerOutage ? 0.24 : 0.18) * closeness + 0.03;
+        this.playTone(ctx, 'triangle', 84, 30, 0.18, gain);
+        this.playNoise(ctx, 180, 0.12, gain * 0.45);
+      }
+    }
+
+    if (distTiles <= 8.5) {
+      const dread = Math.max(0, Math.min(1, 1 - distTiles / 8.5));
+      const beatInterval = 0.98 - dread * 0.48;
+      this.heartbeatTimerSec -= dt;
+      if (this.heartbeatTimerSec <= 0) {
+        this.heartbeatTimerSec = Math.max(0.42, beatInterval);
+        const g = 0.08 + dread * 0.18;
+        this.playTone(ctx, 'sine', 68, 36, 0.1, g);
+        this.playTone(ctx, 'sine', 58, 32, 0.11, g * 0.72, 0.14);
+      }
+    }
   }
 
   public playSfx(id: SfxId): void {
-    const ctx = this.getActiveContext();
+    if (!this.platform.isAudioEnabled() || this.hidden || this.platform.hasPauseReason('PLATFORM')) {
+      return;
+    }
+    if (this.platform.isPaused() && !UI_PERMITTED_SFX.has(id)) {
+      return;
+    }
+    if (!this.ctx) {
+      this.unlockOnGesture();
+    }
+    const ctx = this.ctx;
     if (!ctx) {
       return;
     }
+    if (ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === 'running' && this.platform.isAudioEnabled()) {
+            this.dispatchSfx(ctx, id);
+          }
+        })
+        .catch(() => undefined);
+      return;
+    }
+    this.dispatchSfx(ctx, id);
+  }
 
+  private dispatchSfx(ctx: AudioContext, id: SfxId): void {
     switch (id) {
-      case 'synth_banana':
-        this.playTone(ctx, 'triangle', 520, 170, 0.14, 0.14);
-        this.playTone(ctx, 'sine', 280, 620, 0.08, 0.08, 0.05);
+      case 'dash_whoosh':
+        this.playNoise(ctx, 900, 0.18, 0.16);
+        this.playTone(ctx, 'triangle', 260, 520, 0.16, 0.09);
         break;
-      case 'synth_foam':
-        this.playTone(ctx, 'sawtooth', 240, 80, 0.22, 0.13);
-        this.playTone(ctx, 'triangle', 760, 290, 0.18, 0.09);
+      case 'decoy_toss':
+        this.playTone(ctx, 'triangle', 340, 620, 0.1, 0.12);
+        this.playTone(ctx, 'square', 680, 440, 0.09, 0.08, 0.16);
+        break;
+      case 'decoy_ping':
+        this.playTone(ctx, 'square', 880, 1180, 0.08, 0.11);
+        this.playTone(ctx, 'square', 1180, 760, 0.09, 0.09, 0.08);
         break;
       case 'wall_crack':
-        this.playTone(ctx, 'square', 165, 58, 0.1, 0.15);
-        this.playTone(ctx, 'sawtooth', 390, 110, 0.06, 0.08, 0.03);
+        this.playNoise(ctx, 640, 0.14, 0.18);
+        this.playTone(ctx, 'square', 145, 55, 0.12, 0.15);
         break;
       case 'wall_smash':
-        this.playTone(ctx, 'sawtooth', 120, 28, 0.34, 0.24);
-        this.playTone(ctx, 'square', 210, 42, 0.22, 0.16, 0.02);
+        this.playNoise(ctx, 420, 0.36, 0.28);
+        this.playTone(ctx, 'sawtooth', 120, 26, 0.34, 0.24);
+        break;
+      case 'glass_shatter':
+        this.playNoise(ctx, 3200, 0.22, 0.22);
+        this.playTone(ctx, 'sine', 2100, 920, 0.14, 0.09);
+        this.playTone(ctx, 'triangle', 1650, 640, 0.16, 0.08, 0.05);
+        break;
+      case 'sec_door_slam':
+        this.playNoise(ctx, 500, 0.2, 0.24);
+        this.playTone(ctx, 'sawtooth', 180, 40, 0.2, 0.22);
+        break;
+      case 'lunge_roar':
+        this.playNoise(ctx, 780, 0.42, 0.2);
+        this.playTone(ctx, 'sawtooth', 190, 62, 0.42, 0.2);
+        this.playTone(ctx, 'square', 240, 75, 0.34, 0.12, 0.06);
+        break;
+      case 'power_outage':
+        this.playTone(ctx, 'sawtooth', 420, 42, 0.72, 0.18);
+        this.playTone(ctx, 'sine', 840, 68, 0.65, 0.1);
+        this.playNoise(ctx, 260, 0.25, 0.12);
         break;
       case 'fuse_pull':
         this.playTone(ctx, 'sawtooth', 180, 720, 0.22, 0.16);
         this.playTone(ctx, 'triangle', 660, 990, 0.18, 0.14, 0.14);
         break;
       case 'stack_bank':
-        this.playTone(ctx, 'triangle', 523, 784, 0.08, 0.12);
-        this.playTone(ctx, 'triangle', 659, 1046, 0.11, 0.12, 0.07);
-        this.playTone(ctx, 'triangle', 784, 1318, 0.14, 0.12, 0.14);
+        this.playTone(ctx, 'triangle', 523, 784, 0.08, 0.13);
+        this.playTone(ctx, 'triangle', 659, 1046, 0.11, 0.13, 0.07);
+        this.playTone(ctx, 'triangle', 784, 1318, 0.14, 0.13, 0.14);
         break;
       case 'knock_off':
-        this.playTone(ctx, 'sawtooth', 320, 95, 0.18, 0.16);
+        this.playNoise(ctx, 480, 0.16, 0.18);
+        this.playTone(ctx, 'sawtooth', 320, 90, 0.2, 0.16);
         break;
       case 'door_slide':
-        this.playTone(ctx, 'sawtooth', 120, 75, 0.18, 0.09);
+        this.playNoise(ctx, 360, 0.24, 0.12);
+        this.playTone(ctx, 'sawtooth', 120, 75, 0.22, 0.1);
         break;
       case 'door_slam':
-        this.playTone(ctx, 'triangle', 140, 42, 0.22, 0.22);
+        this.playNoise(ctx, 300, 0.22, 0.22);
+        this.playTone(ctx, 'triangle', 140, 38, 0.22, 0.24);
         break;
       case 'pickup':
         this.playTone(ctx, 'triangle', 440, 660, 0.09, 0.12);
         this.playTone(ctx, 'triangle', 660, 880, 0.11, 0.11, 0.07);
         break;
       case 'shield_block':
-        this.playTone(ctx, 'sine', 540, 820, 0.12, 0.14);
+        this.playTone(ctx, 'sine', 540, 880, 0.14, 0.16);
+        this.playTone(ctx, 'triangle', 880, 1200, 0.1, 0.1, 0.04);
         break;
       case 'breach_repel':
+        this.playNoise(ctx, 600, 0.28, 0.22);
         this.playTone(ctx, 'sawtooth', 180, 60, 0.28, 0.18);
-        this.playTone(ctx, 'square', 620, 1100, 0.14, 0.12);
         break;
       case 'ui_click':
-        this.playTone(ctx, 'sine', 620, 480, 0.045, 0.07);
+        this.playTone(ctx, 'sine', 640, 480, 0.055, 0.11);
         break;
     }
   }
 
-  private getActiveContext(): AudioContext | null {
-    // Skip node creation completely when muted or paused to save mobile CPU/battery.
-    if (!this.unlocked || !this.platform.isAudioEnabled() || this.platform.isPaused()) {
-      return null;
+  private buildNoiseBuffer(ctx: AudioContext): void {
+    const length = Math.floor(ctx.sampleRate * 1.0);
+    const buf = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
     }
-    if (!this.ctx || this.ctx.state !== 'running') {
-      return null;
+    this.noiseBuffer = buf;
+  }
+
+  private playNoise(ctx: AudioContext, filterHz: number, durationSec: number, peakGain: number): void {
+    if (!this.noiseBuffer) {
+      return;
     }
-    return this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterHz >= 1500 ? 'highpass' : 'lowpass';
+    filter.frequency.setValueAtTime(filterHz, ctx.currentTime);
+    const gain = ctx.createGain();
+    const start = ctx.currentTime;
+    const end = start + durationSec;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(peakGain, start + Math.min(0.015, durationSec * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.onended = () => {
+      src.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    src.start(start);
+    src.stop(end + 0.02);
   }
 
   private playTone(
@@ -184,61 +298,6 @@ export class AudioService {
     };
     osc.start(start);
     osc.stop(end + 0.02);
-  }
-
-  private syncThreatLoop(mode: 'OFF' | 'WARNING' | 'CRITICAL'): void {
-    this.stopThreatLoops();
-    if (mode === 'OFF') {
-      return;
-    }
-    const ctx = this.getActiveContext();
-    if (!ctx) {
-      return;
-    }
-
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = mode === 'CRITICAL' ? 'sawtooth' : 'sine';
-    osc.frequency.setValueAtTime(mode === 'CRITICAL' ? 68 : 54, ctx.currentTime);
-    gain.gain.setValueAtTime(mode === 'CRITICAL' ? 0.04 : 0.022, ctx.currentTime);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    this.humOsc = osc;
-    this.humGain = gain;
-
-    if (mode === 'CRITICAL' && typeof window !== 'undefined') {
-      this.footstepIntervalId = window.setInterval(() => {
-        const activeCtx = this.getActiveContext();
-        if (activeCtx) {
-          this.playTone(activeCtx, 'triangle', 92, 36, 0.14, 0.11);
-        }
-      }, 650);
-    }
-  }
-
-  private stopThreatLoops(): void {
-    if (this.humOsc) {
-      try {
-        this.humOsc.stop();
-        this.humOsc.disconnect();
-      } catch {
-        // Ignore already-stopped oscillator nodes.
-      }
-      this.humOsc = null;
-    }
-    if (this.humGain) {
-      try {
-        this.humGain.disconnect();
-      } catch {
-        // Ignore disconnected gain nodes.
-      }
-      this.humGain = null;
-    }
-    if (this.footstepIntervalId !== null && typeof window !== 'undefined') {
-      window.clearInterval(this.footstepIntervalId);
-      this.footstepIntervalId = null;
-    }
   }
 }
 

@@ -1,12 +1,12 @@
 [
   {
     "id": "UPG_SPEED",
-    "displayName": "Sneakers",
+    "displayName": "Parkour Sneakers",
     "effectType": "Move_Speed",
     "maxLevel": 8,
-    "perLevelBonus": 0.06,
+    "perLevelBonus": 0.05,
     "unit": "pct_speed",
-    "summary": "+6% move speed per level"
+    "summary": "+5% move speed & -0.18s Dash/Vault cooldown per level"
   },
   {
     "id": "UPG_CARRY",
@@ -19,12 +19,12 @@
   },
   {
     "id": "UPG_TOOL",
-    "displayName": "Stun Tool",
-    "effectType": "Auto_Tool",
-    "maxLevel": 15,
+    "displayName": "Noise Decoy Rig",
+    "effectType": "Decoy_Gear",
+    "maxLevel": 10,
     "perLevelBonus": 1,
-    "unit": "tool_level",
-    "summary": "Faster auto-stun + reach; evolves to Super Foam Blower at Lv10"
+    "unit": "decoy_level",
+    "summary": "Longer lure, +charges (Lv2/5/8), Lv10 Flash-Decoy"
   },
   {
     "id": "UPG_SHIELD",
@@ -37,11 +37,11 @@
   },
   {
     "id": "UPG_WINCH_RADAR",
-    "displayName": "Winch & Radar",
+    "displayName": "Winch & Flashlight",
     "effectType": "Winch_Radar",
     "maxLevel": 4,
     "perLevelBonus": 70,
     "unit": "ms_door_close",
-    "summary": "-70ms door close + Golden VIP / Vault edge radar"
+    "summary": "-70ms door close, wider flashlight cone & Golden VIP radar"
   }
 ]

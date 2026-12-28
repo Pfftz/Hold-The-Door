@@ -1,38 +1,26 @@
 # BRAIN.md: Working Memory & Active Status
 
-Short-term operational memory for **Hold The Door! (Spec v3 Pivot, Legacy Codename: FLOOR 50)**. Update this file as phases progress.
+Short-term operational memory for **Hold The Door! (Spec v3.1, Legacy Codename: FLOOR 50)**. Update this file as phases progress.
 
 ## Current Phase
 
-- **Status:** **Phase A Complete & Verified (`Floors 10` down to `6`, `phaseAVictoryFloor: 5`).** **PAUSED at the Phase A Playtest Gate** awaiting user hands-on evaluation of movement feel, vertical shoulder stacking, and Tyrant wall-smashing before starting Phase B.
-- **Verification Summary:** `15/15` Vitest pure-TS tests passing, `tsc --noEmit` zero errors, `npm run build` clean (`dist/index.html` `1.46 kB`, `dist/assets/index-*.js` `~26.7 kB` gzip, `dist/assets/phaser-*.js` `440.98 kB` gzip), `38` files clean on Antislop dash & `"FLOOR 50"` UI title audits, `8/8` WCAG AA contrast pairs (`7.66:1` to `18.81:1`) passing, and live browser smoke test passed (`0` console errors, `World3D` diorama + Fuse/Pad/Shop/Floor 9 transition verified).
+- **Status:** **Phase A.2 Overhaul Complete & Verified (`Floors 10` down to `6`, `phaseAVictoryFloor: 5`).** **PAUSED at the Phase A Playtest Gate** for user re-playtest before starting Phase B (`Floors 5` down to `1`).
+- **Verification Summary:** `16/16` Vitest tests passing, `tsc --noEmit` zero errors, `npm run build` clean (`dist/index.html` `1.38 kB`, `dist/assets/index-*.js` `31.38 kB` gzip, `dist/assets/phaser-*.js` `440.98 kB` gzip), `38` files clean on Antislop dash & `"FLOOR 50"` UI audits, WCAG AA contrast passing, and live browser smoke test passed (`CENTRAL ATRIUM` Floor 10 -> Power Outage + Flashlight Cone -> `DASH` / `DECOY` -> `REVIVE` -> Shop -> `CUBICLE MAZE` Floor 9, `0` console errors).
 
-## Locked Design & Architecture Decisions (Spec v3 Pivot)
+## Key Phase A.2 Changes (User Feedback Overhaul)
 
-All decisions below are synchronized with [docs/SPEC.md](file:///Users/nomina/Projects/Hold%20The%20Door/docs/SPEC.md) (Spec v3):
+1. **Removed Banana Launcher -> Dying Light Active Kit (`GadgetSystem.ts`):**
+   - **Adrenaline Dash / Vault (`DASH [SPC]`):** `2.1x` burst speed for `0.26s` (`3.2s` base cd, `-0.18s/lv` via `Parkour Sneakers`) that lets the player **vault over `VAULT_DESK` low office barriers** and dodge the Stalker's Hallway Lunge.
+   - **Manual Noise Decoy (`DECOY [Q]`):** Boombox toss (`2` charges/floor base, up to `5` via `Noise Decoy Rig`, restores `1` charge on banking `2+` NPCs) that lures the Stalker into `INVESTIGATE_DECOY` (smashing walls in the way).
+2. **4 Distinct Procedural Floor Archetypes (`FloorBlueprintGenerator.ts`):** Permuted per run + horizontal mirror flip (`CUBICLE_MAZE`, `CENTRAL_ATRIUM`, `VAULT_WINGS`, `QUARANTINE_LAB`) with intentional Ring 1/2/3 loot zones, `>= 75%` destructible interior (`DRYWALL`, `GLASS_WALL`, `VAULT_DESK`, `SEC_DOOR_OPEN`/`CLOSED`), and `>= 2` BFS-verified return routes.
+3. **Unpredictable Stalker AI & No Free Start Radar (`TyrantAiSystem.ts`):** Removed permanent start-of-floor radar badge. Replaced with pulsing crimson screen-edge dread vignette (`<= 8.5` tiles), spatial footsteps/heartbeat, and brief `2.0s` `! CRASH` directional pulse only on wall smash / lunge roar. Added `PATROL_GUARD` LOS/noise stealth, **Intercept Wall-Smashing** (`2.5` tiles ahead of player velocity), and **Hallway Lunge** (`0.55s` wind-up -> `0.42s` `2.15x` lunge).
+4. **Dying Light Power Outage + Flashlight Cone (`ElevatorScene.ts`):** Pulling the Ring 2 Fuse kills building lights and activates 2 reused `Light3D` lights (`SpotLight` flashlight cone widened by `Winch & Flashlight` + soft shoulder halo) while glowing Stalker eyes, exit chevrons, and Golden VIPs pierce the dark.
+5. **Interactive Environment:** Slamable security doors (`SEC_DOOR_OPEN` -> `SLAM [E]` -> `SEC_DOOR_CLOSED`, forcing `1.4s` loud door-rip telegraph) and vaultable desks (`VAULT_DESK`, `0.45s` Stalker smash).
+6. **WebAudio Bug Fixes (`AudioService.ts`):** Fixed async `AudioContext.resume()` race dropping first clicks, kept UI/Shop SFX audible during `'MODAL'`/`'USER'` pause (only `'PLATFORM'`/`hidden` suspends context), added procedural white-noise buffer foley, and replaced flat `setInterval` beeps with frame-driven distance-scaled footsteps + heartbeat.
+7. **Preserved Prior 3 Adjustments:** Suit Plating absorbs swipes FIRST (preserving stack & multiplier), `ELEVATOR_PAD` / `DOOR_GATE` strictly non-walkable for Stalker + immediate swipe lock on `DOOR_CLOSING`, and `"Hold The Door!"` used exclusively in player-facing UI.
 
-1. **Engine & WebGL Architecture:** Phaser `4.3.0` built-in `World3D` (`this.add.world3D(360, 640, 720, 1280)`) slanted top-down diorama (`setPerspective(38, 0.5, 200)` + `createFollowControl({ followRotation: false, lerp: 0.12 })`), cutaway south/east-west walls, matte dark slate floors/walls, strict `this.renderer.type === Phaser.WEBGL` guard with Canvas fallback notice. Save payload `RunSaveData` (`schemaVersion: 3`, integers & booleans only) strictly `<= 2048` UTF-8 bytes.
-2. **Gen Alpha Pacing (10 Spacious Multi-Room Floors, Not 50):** Descent runs **Floor 10 (Penthouse)** down to **Floor 1 (Grand Lobby)** (`startFloor: 10`, `phaseAVictoryFloor: 5`, `fullGameVictoryFloor: 0`). Phase A implements `BRACKET_1` (`28x28` tiles, `10` rooms, `5` Normal NPCs + `1` Golden VIP + `1` Vault Chest).
-3. **Player-Facing Title Rule (Adjustment #3):** `"Hold The Door!"` is used exclusively across `index.html`, `BootScene`, `MenuScene`, `HudScene`, and `ShopScene` (`FLOOR 50` stays internal codename only).
-4. **3-Ring Anti-Skip Loop, Shoulder Stack & Swipe Priority (Adjustment #1):** Doors lock on exit; glowing yellow floor cable leads to mandatory Ring 2 **Elevator Fuse** (unlocks exit + wakes Tyrant); Ring 3 glass corner vaults hold visible Golden VIPs & `40c` chests. Rescued NPCs stack vertically on the player's shoulders (`2 -> 6` cap): Elevator Pad banking pays `1 = 1.0x`, `2 = 1.5x`, `3 = 2.5x`, `4+ = 4.0x` (does not auto-end floor). On a Tyrant swipe: **consume `1` `Suit Plating` FIRST** (preserving stack & multiplier + `1.0s` i-frames + `0.6s` `1.2x` adrenaline burst) -> else knock off top carried NPC -> else `BREACH_CRITICAL`.
-5. **Elevator Cab & Door Closing Fairness (Adjustment #2):** `ELEVATOR_PAD` and `DOOR_GATE` are strictly **non-walkable for the Tyrant** (stops at outer `DOOR_GATE` threshold, never enters cab). Triggering `CLOSE DOOR [E]` while on `ELEVATOR_PAD` (`DOOR_CLOSING`) immediately locks the threshold against Tyrant swipes.
-6. **Wall-Smashing Tyrant, Auto-Tools & 5 Upgrades:** Tyrant respects `SOLID_CONCRETE` cores, smashes interior `DRYWALL` with a `1.0s` 3-beat crack/dust/glow telegraph into permanent `DRYWALL_RUBBLE` shortcuts, and shows an edge chevron with `>= 2.0s` lead-in. `UPG_TOOL` (`cost(n) = 20 + 8n + n^2`, `845c` Lv0->10) auto-fires Tier 0 **Banana Launcher** (`1.5s` stagger) and evolves at Lv10 into Tier 10 **Super Foam Blower** (hazard clearing wired in Phase B).
+## Next Steps (Paused at Phase A Playtest Gate)
 
-## Completed Phase A Checklist
-
-- [x] Applied the 3 user adjustments to `docs/SPEC.md` and `BRAIN.md`.
-- [x] Replaced v2 data/types with Spec v3 `src/data/*.json` (`entities`, `tools`, `upgrades`, `floor_pacing`, `economy`), `src/data/index.ts`, and `src/types/schema.ts` (`RunSaveData` v3).
-- [x] Adapted `PlatformService` (`hold_the_door_v3`, UTF-8 byte cap check `<= 2048B`), `AudioService` (wall crack/smash, fuse pull, banana/foam, stack bank SFX), `RewardService`, and `EventBus`.
-- [x] Implemented & TDD-verified 7 pure-TS `src/systems/` modules (`GridCollisionSystem`, `FloorBlueprintGenerator`, `EconomyManager`, `ShoulderStackSystem`, `TyrantAiSystem`, `AutoToolSystem`, `ExtractionStateMachine`).
-- [x] Implemented `World3DAssets.ts`, `RubblePool3D.ts`, `gameSession.ts`, and updated `BootScene`, `MenuScene`, `ElevatorScene` (`World3D` diorama + drag joystick + edge chevrons), `HudScene` (`CLOSE [E]` dead-zone + `DEV QA` strip), and `ShopScene` (5 Arcade-Idle upgrades).
-- [x] Fixed live-playtest polish items: `CLOSE [E]` vs expanded `DEV QA` vertical spacing (`y=1038`), outer foundation apron slab south of cab, `#game-container` flex double-offset centering, and calmer `ELEVATOR_PAD` cyan/emerald tint.
-- [x] Verified `vitest run`, `tsc --noEmit`, `npm run build`, WCAG AA contrast, zero em dashes, zero `"FLOOR 50"` UI strings, and live browser smoke test.
-
-## Next Steps (Paused: Awaiting Phase A Playtest Feedback)
-
-- [ ] User playtests Phase A (`Floors 10` to `6`): movement feel, joystick responsiveness, vertical shoulder stacking, Tyrant wall-smashing, Banana stagger, and upgrade pacing.
-- [ ] **Phase B (Full Vertical Slice: Floors 5 down to 1):**
-  - [ ] Enable `30x30` `BRACKET_2` blueprints with localized `HAZARD_FIRE` / `HAZARD_STEAM` pockets cleared by Tier 10 `Super Foam Blower`.
-  - [ ] Enable `NPC_MIMIC_01` Impostor-on-Your-Back (`1.8s+` twitch/giggle/`!` tell + `>= 108x108` `DROP [Q]` toss button + Elevator Ambush).
-  - [ ] Enable `Floor 6 -> Floor 5` `SECOND_CHANCE` bracket offer and `Floor 1` Grand Lobby victory.
+- [ ] User re-playtests Phase A.2 (`Floors 10` to `6`): archetypes, stealth vs pursuit, Power Outage flashlight feel, Dash/Vault, Noise Decoy, Security Door slams, and spatial audio.
+- [ ] **Phase B (`Floors 5` down to `1`):** `30x30` `BRACKET_2` floors with localized fire/steam hazard pockets cleared by `Lv10 Flash-Decoy`, `NPC_MIMIC_01` Impostor-on-Your-Back (`DROP [Q]`), and `Floor 1` Grand Lobby victory.
 - [ ] **Milestone 2:** Final Brainrot Mascot-Horror `DESIGN.md`, custom textures/audio polish, and official YouTube Playables SDK Test Suite verification.

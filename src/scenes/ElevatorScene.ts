@@ -2,13 +2,17 @@ import * as Phaser from 'phaser';
 import { GAME_DATA } from '../data';
 import { RubblePool3D } from '../entities/RubblePool3D';
 import {
+  createDecoyRig,
   createFuseRig,
   createNpcRig,
+  createCrawlingNpcRig,
   createPlayerRig,
   createTyrantRig,
   createVaultChestRig,
   ensureDioramaTextures,
   syncPlayerStackVisuals,
+  type CrawlingNpcRig3D,
+  type DecoyRig3D,
   type FuseRig3D,
   type PlayerRig3D,
   type TyrantRig3D,
@@ -17,47 +21,50 @@ import { buildHudSnapshot, gameSession } from '../game/gameSession';
 import { audioService } from '../services/AudioService';
 import { eventBus } from '../services/EventBus';
 import { platformService } from '../services/PlatformService';
+import { getPhonePoolState, getPlayerLightTransform } from '../systems/PhoneBeam';
 import type { FloorBlueprint } from '../systems/FloorBlueprintGenerator';
 import { createUiButton } from './uiHelpers';
 
 interface ProjectedIndicator {
   x: number;
   y: number;
-  angle: number;
   offScreen: boolean;
 }
 
 export class ElevatorScene extends Phaser.Scene {
   private world: Phaser.GameObjects.World3D | null = null;
   private followControl: Phaser.GameObjects.FollowControl3D | null = null;
+  // Reused across floors because world.removeAll() preserves Light3D instances.
+  private flashlightSpot: Phaser.GameObjects.Light3D | null = null;
+  private playerHaloLight: Phaser.GameObjects.Light3D | null = null;
+
   private playerRig!: PlayerRig3D;
   private tyrantRig!: TyrantRig3D;
   private fuseRig!: FuseRig3D;
+  private decoyRig!: DecoyRig3D;
   private rubblePool!: RubblePool3D;
   private dustEmitter!: Phaser.GameObjects.ParticleEmitter3D;
-  private sparkEmitter!: Phaser.GameObjects.ParticleEmitter3D;
+  private shardEmitter!: Phaser.GameObjects.ParticleEmitter3D;
   private noiseRingMesh!: Phaser.GameObjects.Mesh3D;
   private doorLeftMesh!: Phaser.GameObjects.Mesh3D;
   private doorRightMesh!: Phaser.GameObjects.Mesh3D;
   private elevatorPadMesh!: Phaser.GameObjects.Mesh3D;
   private cableMeshes: Phaser.GameObjects.Mesh3D[] = [];
-  private drywallMeshes = new Map<string, Phaser.GameObjects.Mesh3D>();
+  private phonePool: Phaser.GameObjects.Mesh3D | null = null;
+  private crawlingRigs = new Map<string, CrawlingNpcRig3D>();
+  private destructibleMeshes = new Map<string, Phaser.GameObjects.Mesh3D>();
   private npcMeshes = new Map<string, Phaser.GameObjects.Mesh3D>();
   private chestMeshes = new Map<string, Phaser.GameObjects.Mesh3D>();
-  private toolProjMesh!: Phaser.GameObjects.Mesh3D;
-  private toolProjTimerSec = 0;
-  private toolProjStart = { x: 0, z: 0 };
-  private toolProjEnd = { x: 0, z: 0 };
   private builtFloorKey = '';
   private webglAvailable = true;
+  private outageApplied = false;
 
-  // 2D overlay graphics on top of World3D.
   private overlayGraphics!: Phaser.GameObjects.Graphics;
-  private tyrantChevronLabel!: Phaser.GameObjects.Text;
+  private loudPingLabel!: Phaser.GameObjects.Text;
   private objectiveChevronLabel!: Phaser.GameObjects.Text;
   private radarChevronLabel!: Phaser.GameObjects.Text;
+  private holdItLabel!: Phaser.GameObjects.Text;
 
-  // Virtual drag-anywhere joystick state.
   private joyPointerId: number | null = null;
   private joyOrigin = { x: 0, y: 0 };
   private joyCurrent = { x: 0, y: 0 };
@@ -81,13 +88,13 @@ export class ElevatorScene extends Phaser.Scene {
 
   public create(data?: { openShopImmediately?: boolean }): void {
     this.unsubs = [];
-    this.drywallMeshes.clear();
+    this.destructibleMeshes.clear();
     this.npcMeshes.clear();
     this.chestMeshes.clear();
     this.cableMeshes = [];
     this.joyPointerId = null;
     this.builtFloorKey = '';
-    this.toolProjTimerSec = 0;
+    this.outageApplied = false;
     this.hudEmitAccumSec = 0;
 
     if (this.renderer.type !== Phaser.WEBGL) {
@@ -102,17 +109,25 @@ export class ElevatorScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const world = this.add.world3D(width / 2, height / 2, width, height);
     world.setBackgroundColor(0x090b10);
-    world.setAmbientColor(0x344056);
-    world.setDirectionalLight(-0.45, -1.0, -0.35, 0xfff2dd, 1.2);
     world.setGlow(2.0, 1.0, 0.25);
     world.camera.setPerspective(38, 0.5, 200);
     this.world = world;
 
+    // Create the 2 reusable Light3D instances once for Power Outage flashlight cone.
+    this.flashlightSpot = world
+      .addSpotLight(0, 1.45, 0, 13.5, 0xfff8e7, 3.1, 0.92, 0.48)
+      .setVisible(false);
+    this.playerHaloLight = world
+      .addLight(0, 2.4, 0, 4.5, 0x93c5fd, 1.35)
+      .setVisible(false);
+
+    this.applyPowerOutageLighting(false);
+
     this.overlayGraphics = this.add.graphics().setDepth(30);
-    this.tyrantChevronLabel = this.add
+    this.loudPingLabel = this.add
       .text(0, 0, '', {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '16px',
+        fontSize: '15px',
         fontStyle: 'bold',
         color: '#FDA4AF',
         backgroundColor: '#4C0519',
@@ -145,6 +160,18 @@ export class ElevatorScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(33)
       .setVisible(false);
+    this.holdItLabel = this.add
+      .text(360, 150, 'HOLD IT!', {
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontSize: '22px',
+        fontStyle: 'bold',
+        color: '#FEF2F2',
+        backgroundColor: '#991B1B',
+        padding: { x: 12, y: 8 },
+      })
+      .setOrigin(0.5)
+      .setDepth(36)
+      .setVisible(false);
 
     if (gameSession.getState() === 'SHOP_TRANSITION' && !data?.openShopImmediately) {
       gameSession.startNextFloorFromShop();
@@ -172,6 +199,8 @@ export class ElevatorScene extends Phaser.Scene {
       this.cleanupInput();
       this.followControl?.destroy();
       this.followControl = null;
+      this.flashlightSpot = null;
+      this.playerHaloLight = null;
       this.world = null;
     });
   }
@@ -191,12 +220,28 @@ export class ElevatorScene extends Phaser.Scene {
     const input = this.sampleMovementVector();
     gameSession.update(dt, input.x, input.z);
 
-    if (gameSession.getState() === 'ELEVATOR_ARRIVING' || gameSession.getState() === 'EXPLORING_LOCKED' || gameSession.getState() === 'EXTRACTION_UNLOCKED') {
+    const state = gameSession.getState();
+    if (
+      state === 'ELEVATOR_ARRIVING' ||
+      state === 'EXPLORING_LOCKED' ||
+      state === 'EXTRACTION_UNLOCKED'
+    ) {
       const bp = gameSession.getBlueprint();
-      if (`${bp.floorNumber}` !== this.builtFloorKey) {
+      if (`${bp.floorNumber}:${bp.archetype}` !== this.builtFloorKey) {
         this.buildDioramaForBlueprint(bp);
       }
     }
+
+    const distToTyrant = Math.hypot(
+      gameSession.tyrant.x - gameSession.playerX,
+      gameSession.tyrant.z - gameSession.playerZ,
+    );
+    audioService.updateSpatialThreat(
+      dt,
+      distToTyrant,
+      gameSession.isFuseUnlocked() || gameSession.tyrant.state !== 'PATROL_GUARD',
+      gameSession.isPowerOutage(),
+    );
 
     this.syncDiorama(dt);
     this.drawOverlayAndChevrons();
@@ -205,6 +250,26 @@ export class ElevatorScene extends Phaser.Scene {
     if (this.hudEmitAccumSec >= 0.08) {
       this.hudEmitAccumSec = 0;
       eventBus.emit('HUD_SNAPSHOT', buildHudSnapshot());
+    }
+  }
+
+  private applyPowerOutageLighting(isOutage: boolean): void {
+    const world = this.world;
+    if (!world) return;
+    this.outageApplied = isOutage;
+
+    if (isOutage) {
+      world.setAmbientColor(0x0b0f1a);
+      world.setDirectionalLight(-0.45, -1.0, -0.35, 0x3b82f6, 0.14);
+      const radarLv = gameSession.economy.getWinchRadarLevel();
+      const boost = 1 + radarLv * 0.12;
+      this.flashlightSpot?.setRadius(13.5 * boost).setCone(0.92 * boost, 0.48).setVisible(true);
+      this.playerHaloLight?.setRadius(4.6 * boost).setVisible(true);
+    } else {
+      world.setAmbientColor(0x344056);
+      world.setDirectionalLight(-0.45, -1.0, -0.35, 0xfff2dd, 1.18);
+      this.flashlightSpot?.setVisible(false);
+      this.playerHaloLight?.setVisible(false);
     }
   }
 
@@ -252,20 +317,20 @@ export class ElevatorScene extends Phaser.Scene {
 
   private buildDioramaForBlueprint(bp: FloorBlueprint): void {
     const world = this.world;
-    if (!world) {
-      return;
-    }
+    if (!world) return;
 
     world.removeAll();
     this.followControl?.destroy();
-    this.drywallMeshes.clear();
+    this.destructibleMeshes.clear();
     this.npcMeshes.clear();
     this.chestMeshes.clear();
     this.cableMeshes = [];
-    this.builtFloorKey = `${bp.floorNumber}`;
+    this.phonePool = null;
+    this.crawlingRigs.clear();
+    this.builtFloorKey = `${bp.floorNumber}:${bp.archetype}`;
+    this.applyPowerOutageLighting(gameSession.isPowerOutage());
 
     const half = bp.size / 2;
-    // Extend an outer foundation slab beyond the south cutaway so no void gap appears behind the cab.
     world.addPlane(half, -0.06, half + 6, bp.size + 18, bp.size + 24).setTint(0x0f172a);
     world
       .addPlane(half, 0, half, bp.size, bp.size, 'tex_floor_slate')
@@ -277,24 +342,35 @@ export class ElevatorScene extends Phaser.Scene {
         if (!tile) continue;
         const wx = col + 0.5;
         const wz = row + 0.5;
+        const key = `${col},${row}`;
 
         if (tile === 'SOLID_CONCRETE') {
-          const isOuterNorthEastWest = row === 0 || col === 0 || col === bp.size - 1;
+          const isOuterNEW = row === 0 || col === 0 || col === bp.size - 1;
           const isOuterSouth = row === bp.size - 1;
-          const h = isOuterSouth ? 0.55 : isOuterNorthEastWest ? 2.2 : 1.05;
+          const h = isOuterSouth ? 0.55 : isOuterNEW ? 2.2 : 1.05;
           world.addBox(wx, h / 2, wz, 1, h, 1).setTint(0x334155);
         } else if (tile === 'DRYWALL') {
-          const northSolid = bp.grid[row - 1]?.[col] === 'DRYWALL';
-          const southSolid = bp.grid[row + 1]?.[col] === 'DRYWALL';
-          const h = northSolid || southSolid ? 1.5 : 1.05;
+          const northDry = bp.grid[row - 1]?.[col] === 'DRYWALL';
+          const southDry = bp.grid[row + 1]?.[col] === 'DRYWALL';
+          const h = northDry || southDry ? 1.45 : 1.05;
           const mesh = world.addBox(wx, h / 2, wz, 1, h, 1, 'tex_drywall');
-          this.drywallMeshes.set(`${col},${row}`, mesh);
+          this.destructibleMeshes.set(key, mesh);
         } else if (tile === 'GLASS_WALL') {
-          world
+          const mesh = world
             .addBox(wx, 0.55, wz, 0.96, 1.1, 0.28)
             .setTint(0x7dd3fc)
             .setAlpha(0.38)
             .setTransparent();
+          this.destructibleMeshes.set(key, mesh);
+        } else if (tile === 'VAULT_DESK') {
+          const mesh = world.addBox(wx, 0.26, wz, 0.94, 0.52, 0.94, 'tex_desk');
+          this.destructibleMeshes.set(key, mesh);
+        } else if (tile === 'SEC_DOOR_OPEN' || tile === 'SEC_DOOR_CLOSED') {
+          const closed = tile === 'SEC_DOOR_CLOSED';
+          const mesh = world
+            .addBox(wx, closed ? 0.65 : 0.08, wz, 0.96, closed ? 1.3 : 0.14, 0.96, 'tex_sec_door')
+            .setTint(closed ? 0xf59e0b : 0x94a3b8);
+          this.destructibleMeshes.set(key, mesh);
         }
       }
     }
@@ -313,18 +389,43 @@ export class ElevatorScene extends Phaser.Scene {
       .addBox(centerCol + 1.35, 0.9, bp.doorGateRow + 0.5, 1.48, 1.8, 0.22)
       .setTint(0x64748b);
 
-    // Cable segments offset y=0.025 to prevent z-fighting with floor plane.
     for (const cell of bp.cablePath) {
       const seg = world
-        .addBox(cell.col + 0.5, 0.03, cell.row + 0.5, 0.32, 0.04, 0.32)
+        .addBox(cell.col + 0.5, 0.03, cell.row + 0.5, 0.3, 0.04, 0.3)
         .setTint(0xfbbf24)
         .setLighting(false)
         .setGlow(0.75);
       this.cableMeshes.push(seg);
     }
 
+    const phonePoolKey = 'phone-light-pool';
+    if (!this.textures.exists(phonePoolKey)) {
+      const texture = this.textures.createCanvas(phonePoolKey, 128, 128);
+      if (texture) {
+        const context = texture.getContext();
+        const gradient = context.createRadialGradient(64, 64, 4, 64, 64, 64);
+        gradient.addColorStop(0, 'rgba(255,255,255,0.36)');
+        gradient.addColorStop(0.35, 'rgba(255,255,255,0.25)');
+        gradient.addColorStop(0.72, 'rgba(255,255,255,0.09)');
+        gradient.addColorStop(1, 'rgba(255,255,255,0)');
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, 128, 128);
+        texture.refresh();
+      }
+    }
+    this.phonePool = world
+      .addPlane(0, 0.045, 0, 1.55, 1.15, phonePoolKey)
+      .setTint(0xffe7a3)
+      .setAlpha(0.76)
+      .setTransparent()
+      .setDoubleSided()
+      .setLighting(false)
+      .setVisible(false);
+
     this.fuseRig = createFuseRig(world);
     this.fuseRig.root.setPosition(bp.fusePos.x, 0, bp.fusePos.z);
+
+    this.decoyRig = createDecoyRig(world);
 
     for (const npc of bp.npcs) {
       const rig = createNpcRig(world, npc.entityId, npc.colorHex, npc.isGolden);
@@ -339,9 +440,9 @@ export class ElevatorScene extends Phaser.Scene {
     }
 
     this.noiseRingMesh = world
-      .addCylinder(bp.elevatorSpawn.x, 0.028, bp.elevatorSpawn.z, 3.5, 0.02, undefined, undefined, 24)
+      .addCylinder(bp.elevatorSpawn.x, 0.028, bp.elevatorSpawn.z, 3.0, 0.02, undefined, undefined, 24)
       .setTint(0xe11d48)
-      .setAlpha(0.18)
+      .setAlpha(0.16)
       .setTransparent()
       .setLighting(false);
 
@@ -351,39 +452,32 @@ export class ElevatorScene extends Phaser.Scene {
     this.tyrantRig = createTyrantRig(world);
     this.tyrantRig.root.setPosition(gameSession.tyrant.x, 0, gameSession.tyrant.z);
 
-    this.toolProjMesh = world
-      .addBox(0, -10, 0, 0.42, 0.2, 0.6)
-      .setTint(0xfacc15)
-      .setLighting(false)
-      .setGlow(0.9)
-      .setVisible(false);
-
     this.rubblePool = new RubblePool3D(world, GAME_DATA.economy.maxRubblePool);
 
     this.dustEmitter = world.addParticles(0, 0, 0, 'tex_particle_dot', {
       emitting: false,
       maxParticles: 64,
       lifespan: { min: 350, max: 650 },
-      speed: { min: 1.5, max: 3.8 },
-      spread: 75,
+      speed: { min: 1.6, max: 4.0 },
+      spread: 80,
       gravityY: -5.5,
       size: { start: 0.45, end: 0.1 },
       alpha: { start: 0.9, end: 0 },
       tint: { start: 0xcbd5e1, end: 0x475569 },
     });
 
-    this.sparkEmitter = world.addParticles(0, 0, 0, 'tex_particle_dot', {
+    this.shardEmitter = world.addParticles(0, 0, 0, 'tex_particle_dot', {
       emitting: false,
       maxParticles: 48,
-      lifespan: { min: 250, max: 520 },
-      speed: { min: 1.8, max: 4.5 },
-      spread: 90,
-      gravityY: -4.0,
-      size: { start: 0.35, end: 0.05 },
-      alpha: { start: 1, end: 0 },
-      tint: { start: 0xfde047, end: 0xfbbf24 },
+      lifespan: { min: 280, max: 520 },
+      speed: { min: 2.0, max: 5.0 },
+      spread: 95,
+      gravityY: -6.0,
+      size: { start: 0.34, end: 0.06 },
+      alpha: { start: 0.95, end: 0 },
+      tint: { start: 0x7dd3fc, end: 0x0ea5e9 },
       blendMode: 'ADD',
-      glow: 0.9,
+      glow: 0.85,
     });
 
     this.followControl = world.createFollowControl({
@@ -401,58 +495,152 @@ export class ElevatorScene extends Phaser.Scene {
     const world = this.world;
     if (!world) return;
 
+    if (this.outageApplied !== gameSession.isPowerOutage()) {
+      this.applyPowerOutageLighting(gameSession.isPowerOutage());
+    }
+
     this.playerRig.root.setPosition(gameSession.playerX, 0, gameSession.playerZ);
     this.playerRig.root.rotationY = gameSession.playerFacingRad;
     syncPlayerStackVisuals(world, this.playerRig, gameSession.stack.getStack());
 
-    // Subtle sway on carried vertical stack proportional to movement.
-    const sway = Math.sin(this.pulseClockSec * 9) * (gameSession.stack.getCount() > 0 ? 0.08 : 0);
-    this.playerRig.stackAnchor.rotationZ = sway;
+    // Slight forward hop visual during Adrenaline Dash / Vault over desks.
+    const dashing = gameSession.gadgets.isDashing();
+    this.playerRig.body.y = dashing ? 0.95 : 0.72;
+    this.playerRig.stackAnchor.rotationZ =
+      Math.sin(this.pulseClockSec * 9) * (gameSession.stack.getCount() > 0 ? 0.09 : 0);
 
-    // Blink player body subtly during invulnerability frames.
     const iframe = gameSession.getPlayerIFramesSec();
-    this.playerRig.body.setAlpha(iframe > 0 && Math.floor(this.pulseClockSec * 16) % 2 === 0 ? 0.45 : 1);
+    this.playerRig.body.setAlpha(
+      iframe > 0 && Math.floor(this.pulseClockSec * 16) % 2 === 0 ? 0.45 : 1,
+    );
 
-    // Expanding floor noise ring around player.
-    const noiseR = gameSession.stack.getNoiseRadiusTiles();
+    // Sync Power Outage flashlight cone & halo along player facing vector.
+    if (this.outageApplied) {
+      const lightTransform = getPlayerLightTransform(
+        gameSession.playerX,
+        gameSession.playerZ,
+        gameSession.playerFacingRad,
+      );
+      this.flashlightSpot?.setPosition(lightTransform.x, lightTransform.y, lightTransform.z);
+      this.flashlightSpot?.setDirection(
+        lightTransform.directionX,
+        lightTransform.directionY,
+        lightTransform.directionZ,
+      );
+      this.playerHaloLight?.setPosition(gameSession.playerX, 2.35, gameSession.playerZ);
+    }
+
+    // Expanding red noise ring.
+    const noiseR = gameSession.stack.getNoiseRadiusTiles() + (dashing ? 2.2 : 0);
     this.noiseRingMesh.setPosition(gameSession.playerX, 0.028, gameSession.playerZ);
-    this.noiseRingMesh.setScale(noiseR / 3.5, 1, noiseR / 3.5);
-    this.noiseRingMesh.setAlpha(gameSession.stack.getCount() > 0 ? 0.24 : 0.09);
+    this.noiseRingMesh.setScale(noiseR / 3.0, 1, noiseR / 3.0);
+    this.noiseRingMesh.setAlpha(gameSession.stack.getCount() > 0 || dashing ? 0.22 : 0.08);
 
-    // Sync Tyrant position, telegraph glow, and Banana stagger stars.
+    // Sync active Noise Decoy boombox strobe.
+    const decoy = gameSession.gadgets.getActiveDecoy();
+    if (decoy) {
+      this.decoyRig.root.setVisible(true).setPosition(decoy.x, 0, decoy.z);
+      const blink = Math.floor(this.pulseClockSec * 10) % 2 === 0;
+      this.decoyRig.strobe.setTint(blink ? 0x22d3ee : 0xfb7185);
+    } else {
+      this.decoyRig.root.setVisible(false);
+    }
+
+    // Sync Stalker pose & piercing glowing eyes.
     const tyrant = gameSession.tyrant;
     this.tyrantRig.root.setPosition(tyrant.x, 0, tyrant.z);
     this.tyrantRig.root.rotationY = tyrant.facingRad;
-    const isDanger = tyrant.state === 'WALL_TELEGRAPH' || gameSession.isFuseUnlocked();
-    const eyeTint = isDanger ? 0xfb7185 : 0x22d3ee;
-    this.tyrantRig.leftEye.setTint(eyeTint);
-    this.tyrantRig.rightEye.setTint(eyeTint);
-    if (tyrant.state === 'STAGGERED') {
-      this.tyrantRig.root.rotationZ = Math.sin(this.pulseClockSec * 18) * 0.2;
-      this.tyrantRig.starsGroup.setVisible(true);
-      this.tyrantRig.starsGroup.rotationY += dt * 6;
-    } else {
-      this.tyrantRig.root.rotationZ = 0;
-      this.tyrantRig.starsGroup.setVisible(false);
+    const crimson =
+      tyrant.state === 'LUNGE_WINDUP' ||
+      tyrant.state === 'LUNGING' ||
+      tyrant.state === 'WALL_TELEGRAPH' ||
+      gameSession.isFuseUnlocked();
+    this.tyrantRig.leftEye.setTint(crimson ? 0xfb7185 : 0x22d3ee);
+    this.tyrantRig.rightEye.setTint(crimson ? 0xfb7185 : 0x22d3ee);
+    this.tyrantRig.root.rotationX = tyrant.state === 'LUNGING' ? 0.22 : 0;
+
+    // Sync crawling survivors without allocating render objects during updates.
+    const crawling = gameSession.getCrawlingNpcs();
+    for (const survivor of crawling) {
+      let rig = this.crawlingRigs.get(survivor.npc.uid);
+      if (!rig) {
+        rig = createCrawlingNpcRig(
+          world,
+          survivor.npc.entityId,
+          survivor.npc.colorHex,
+          survivor.npc.isGolden,
+        );
+        this.crawlingRigs.set(survivor.npc.uid, rig);
+      }
+      const crawlPhase = this.pulseClockSec * 7 + survivor.x * 2 + survivor.z;
+      rig.root
+        .setVisible(true)
+        .setPosition(survivor.x, 0.06 + Math.abs(Math.sin(crawlPhase)) * 0.035, survivor.z)
+        .setRotation(0, gameSession.playerFacingRad, Math.sin(crawlPhase) * 0.12 - 0.95);
+      rig.marker
+        .setVisible(true)
+        .setAlpha(0.78 + Math.abs(Math.sin(this.pulseClockSec * 6)) * 0.22);
+      rig.marker.y = 0.62 + Math.abs(Math.sin(crawlPhase)) * 0.03;
+    }
+    for (const [uid, rig] of this.crawlingRigs) {
+      let found = false;
+      for (const survivor of crawling) {
+        if (survivor.npc.uid === uid) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        rig.root.setVisible(false);
+        rig.marker.setVisible(false);
+      }
     }
 
-    // Sync remaining NPCs and bobbing animation.
-    const aliveUids = new Set(gameSession.getRemainingNpcs().map((n) => n.uid));
+    // Sync remaining NPCs and chests.
     for (const [uid, mesh] of this.npcMeshes) {
-      if (!aliveUids.has(uid)) {
+      let alive = false;
+      for (const npc of gameSession.getRemainingNpcs()) {
+        if (npc.uid === uid) {
+          alive = true;
+          break;
+        }
+      }
+      if (!alive) {
         mesh.setVisible(false);
       } else {
         mesh.setVisible(true);
         mesh.y = Math.sin(this.pulseClockSec * 3.5 + mesh.x) * 0.07;
       }
     }
-
     for (const chest of gameSession.getBlueprint().vaultChests) {
-      const mesh = this.chestMeshes.get(chest.uid);
-      mesh?.setVisible(!chest.collected);
+      this.chestMeshes.get(chest.uid)?.setVisible(!chest.collected);
     }
 
-    // Sync Fuse & power cable shift (yellow -> emerald green).
+    const stalkerNear =
+      Math.hypot(
+        gameSession.tyrant.x - gameSession.playerX,
+        gameSession.tyrant.z - gameSession.playerZ,
+      ) <= 5;
+    const poolState = getPhonePoolState(
+      gameSession.isPowerOutage(),
+      gameSession.stack.getCount(),
+      stalkerNear,
+      gameSession.playerX,
+      gameSession.playerZ,
+      gameSession.playerFacingRad,
+    );
+    this.phonePool?.setVisible(poolState.visible);
+    if (poolState.visible) {
+      const pulse = poolState.tint === 'red'
+        ? 0.62 + Math.abs(Math.sin(this.pulseClockSec * 8)) * 0.2
+        : 0.72 + Math.sin(this.pulseClockSec * 3) * 0.04;
+      this.phonePool
+        ?.setPosition(poolState.x, 0.045, poolState.z)
+        .setTint(poolState.tint === 'red' ? 0xfb3348 : 0xffe7a3)
+        .setAlpha(pulse);
+    }
+
+    // Sync Fuse & cable shift.
     const unlocked = gameSession.isFuseUnlocked();
     this.fuseRig.core.setTint(unlocked ? 0x34d399 : 0xfbbf24);
     this.elevatorPadMesh.setTint(unlocked ? 0x059669 : 0x0284c7);
@@ -462,25 +650,11 @@ export class ElevatorScene extends Phaser.Scene {
       seg.setTint(cableColor).setGlow(cablePulse);
     }
 
-    // Slide elevator steel doors smoothly.
     const bp = gameSession.getBlueprint();
     const centerCol = Math.floor(bp.size / 2);
     const openOffset = (1 - gameSession.doorClosureRatio) * 1.15;
     this.doorLeftMesh.x = centerCol - 0.25 - openOffset;
     this.doorRightMesh.x = centerCol + 1.25 + openOffset;
-
-    if (this.toolProjTimerSec > 0) {
-      this.toolProjTimerSec = Math.max(0, this.toolProjTimerSec - dt);
-      const t = 1 - this.toolProjTimerSec / 0.22;
-      const px = this.toolProjStart.x + (this.toolProjEnd.x - this.toolProjStart.x) * t;
-      const pz = this.toolProjStart.z + (this.toolProjEnd.z - this.toolProjStart.z) * t;
-      const py = 0.9 + Math.sin(t * Math.PI) * 1.1;
-      this.toolProjMesh.setPosition(px, py, pz).setRotation(0, t * 10, 0).setVisible(true);
-      if (this.toolProjTimerSec <= 0) {
-        this.toolProjMesh.setVisible(false);
-        this.sparkEmitter.explode(14, this.toolProjEnd.x, 0.7, this.toolProjEnd.z);
-      }
-    }
 
     this.rubblePool.update(dt);
   }
@@ -488,7 +662,7 @@ export class ElevatorScene extends Phaser.Scene {
   private projectEdgeIndicator(wx: number, wy: number, wz: number): ProjectedIndicator {
     const world = this.world;
     if (!world) {
-      return { x: 360, y: 640, angle: 0, offScreen: false };
+      return { x: 360, y: 640, offScreen: false };
     }
     const p = world.camera.project(wx, wy, wz);
     const marginX = 64;
@@ -500,13 +674,12 @@ export class ElevatorScene extends Phaser.Scene {
     const offScreen = behind || sx < 24 || sx > 696 || sy < 140 || sy > 1180;
 
     if (!offScreen) {
-      return { x: sx, y: sy, angle: 0, offScreen: false };
+      return { x: sx, y: sy, offScreen: false };
     }
     const cx = 360;
     const cy = 650;
     const dx = sx - cx;
     const dy = sy - cy;
-    const angle = Math.atan2(dy, dx);
     const scaleX = Math.abs(dx) > 0.001 ? (360 - marginX) / Math.abs(dx) : Infinity;
     const scaleY =
       dy < -0.001
@@ -518,7 +691,6 @@ export class ElevatorScene extends Phaser.Scene {
     return {
       x: Phaser.Math.Clamp(cx + dx * s, marginX, 720 - marginX),
       y: Phaser.Math.Clamp(cy + dy * s, minY, maxY),
-      angle,
       offScreen: true,
     };
   }
@@ -526,6 +698,15 @@ export class ElevatorScene extends Phaser.Scene {
   private drawOverlayAndChevrons(): void {
     const g = this.overlayGraphics;
     g.clear();
+
+    // Diegetic crimson proximity heartbeat border (replaces free start Stalker radar).
+    const dread = gameSession.getDreadIntensity();
+    if (dread > 0.05) {
+      const pulse = 0.55 + Math.abs(Math.sin(this.pulseClockSec * (4 + dread * 5))) * 0.45;
+      const alpha = dread * 0.48 * pulse;
+      g.lineStyle(22 + dread * 18, 0xe11d48, alpha);
+      g.strokeRect(11, 11, 698, 1258);
+    }
 
     // Virtual drag-anywhere joystick feedback.
     if (this.joyPointerId !== null) {
@@ -538,19 +719,22 @@ export class ElevatorScene extends Phaser.Scene {
       g.fillCircle(this.joyCurrent.x, this.joyCurrent.y, 26);
     }
 
-    // Tyrant edge danger chevron (muted-play parity, >= 2.0s lead-in).
-    const t = gameSession.tyrant;
-    const tDist = Math.hypot(t.x - gameSession.playerX, t.z - gameSession.playerZ);
-    const tProj = this.projectEdgeIndicator(t.x, 1.4, t.z);
-    if (tProj.offScreen && (gameSession.isFuseUnlocked() || tDist < 15)) {
-      g.fillStyle(0xe11d48, 0.92);
-      g.fillCircle(tProj.x, tProj.y, 18);
-      this.tyrantChevronLabel
-        .setText(`! ${Math.ceil(tDist)}m`)
-        .setPosition(tProj.x, tProj.y + 30)
-        .setVisible(true);
+    // Only show brief 2.0s "! CRASH" directional ping on wall smash / lunge roar (no permanent GPS).
+    const ping = gameSession.tyrant.getLastLoudPing();
+    if (ping) {
+      const pProj = this.projectEdgeIndicator(ping.x, 1.2, ping.z);
+      if (pProj.offScreen) {
+        g.fillStyle(0xe11d48, 0.9);
+        g.fillCircle(pProj.x, pProj.y, 16);
+        this.loudPingLabel
+          .setText('! CRASH')
+          .setPosition(pProj.x, pProj.y + 28)
+          .setVisible(true);
+      } else {
+        this.loudPingLabel.setVisible(false);
+      }
     } else {
-      this.tyrantChevronLabel.setVisible(false);
+      this.loudPingLabel.setVisible(false);
     }
 
     // Primary objective chevron (yellow FUSE before pull, green EXIT after pull).
@@ -570,7 +754,13 @@ export class ElevatorScene extends Phaser.Scene {
       this.objectiveChevronLabel.setVisible(false);
     }
 
-    // Golden Radar (UPG_WINCH_RADAR >= 1 highlights uncollected Golden VIPs / Vaults).
+    // Crawlers get a pulsing rescue marker while they remain recoverable.
+    const hasCrawler = gameSession.getCrawlingNpcs().length > 0;
+    this.holdItLabel
+      .setVisible(hasCrawler)
+      .setAlpha(hasCrawler ? 0.72 + Math.abs(Math.sin(this.pulseClockSec * 6)) * 0.28 : 0);
+
+    // Golden Radar (UPG_WINCH_RADAR >= 1 highlights Golden VIP / Vaults only).
     const radarLv = gameSession.economy.getWinchRadarLevel();
     let radarTarget: { x: number; z: number; label: string } | null = null;
     if (radarLv >= 1) {
@@ -657,9 +847,24 @@ export class ElevatorScene extends Phaser.Scene {
     if (event.key === 'Escape') {
       event.preventDefault();
       eventBus.emit('PAUSE_TOGGLE_REQUESTED');
+      return;
+    }
+    if (this.scene.isActive('ShopScene') || platformService.isPaused()) {
+      return;
+    }
+    if (event.key === ' ') {
+      event.preventDefault();
+      eventBus.emit('DASH_REQUESTED');
+    } else if (event.key === 'q' || event.key === 'Q') {
+      event.preventDefault();
+      eventBus.emit('DECOY_REQUESTED');
     } else if (event.key === 'e' || event.key === 'E' || event.key === 'Enter') {
-      if (!this.scene.isActive('ShopScene') && !platformService.isPaused()) {
-        event.preventDefault();
+      event.preventDefault();
+      if (gameSession.canCloseDoor()) {
+        eventBus.emit('CLOSE_DOOR_REQUESTED');
+      } else if (gameSession.findNearestOpenSecDoor()) {
+        eventBus.emit('SLAM_DOOR_REQUESTED');
+      } else {
         eventBus.emit('CLOSE_DOOR_REQUESTED');
       }
     }
@@ -708,6 +913,9 @@ export class ElevatorScene extends Phaser.Scene {
         if (gameSession.triggerCloseDoor()) {
           audioService.playSfx('door_slide');
           eventBus.emit('HUD_SNAPSHOT', buildHudSnapshot());
+        } else if (gameSession.findNearestOpenSecDoor()) {
+          gameSession.triggerSlamNearestSecDoor();
+          eventBus.emit('HUD_SNAPSHOT', buildHudSnapshot());
         } else if (!gameSession.isFuseUnlocked()) {
           eventBus.emit('BANNER_MESSAGE', {
             text: 'PULL THE RING 2 FUSE FIRST!',
@@ -723,35 +931,74 @@ export class ElevatorScene extends Phaser.Scene {
     );
 
     this.unsubs.push(
-      eventBus.on('WALL_TELEGRAPH_BEAT', ({ col, row, beat }) => {
-        const mesh = this.drywallMeshes.get(`${col},${row}`);
-        if (mesh) {
-          mesh.setTexture('tex_crack');
-          mesh.setTint(beat === 2 ? 0xfda4af : 0xfb7185);
-        }
-        this.dustEmitter?.explode(beat === 2 ? 12 : 7, col + 0.5, 0.75, row + 0.5);
+      eventBus.on('SLAM_DOOR_REQUESTED', () => {
+        gameSession.triggerSlamNearestSecDoor();
+        eventBus.emit('HUD_SNAPSHOT', buildHudSnapshot());
       }),
     );
 
     this.unsubs.push(
-      eventBus.on('WALL_BREACHED', ({ col, row, x, z }) => {
-        const mesh = this.drywallMeshes.get(`${col},${row}`);
+      eventBus.on('DASH_REQUESTED', () => {
+        gameSession.triggerDash();
+        eventBus.emit('HUD_SNAPSHOT', buildHudSnapshot());
+      }),
+    );
+
+    this.unsubs.push(
+      eventBus.on('DECOY_REQUESTED', () => {
+        gameSession.triggerDecoy();
+        eventBus.emit('HUD_SNAPSHOT', buildHudSnapshot());
+      }),
+    );
+
+    this.unsubs.push(
+      eventBus.on('POWER_OUTAGE_TRIGGERED', () => {
+        this.applyPowerOutageLighting(true);
+      }),
+    );
+
+    this.unsubs.push(
+      eventBus.on('SEC_DOOR_SLAMMED', ({ col, row }) => {
+        const mesh = this.destructibleMeshes.get(`${col},${row}`);
+        if (mesh) {
+          mesh.setSize(0.96, 1.3, 0.96);
+          mesh.y = 0.65;
+          mesh.setTint(0xf59e0b);
+        }
+      }),
+    );
+
+    this.unsubs.push(
+      eventBus.on('WALL_TELEGRAPH_BEAT', ({ col, row, beat, tile }) => {
+        const mesh = this.destructibleMeshes.get(`${col},${row}`);
+        if (mesh && tile === 'DRYWALL') {
+          mesh.setTexture('tex_crack');
+          mesh.setTint(beat === 2 ? 0xfda4af : 0xfb7185);
+        } else if (mesh && tile === 'GLASS_WALL') {
+          mesh.setTint(0xe0f2fe);
+        }
+        const emitter = tile === 'GLASS_WALL' ? this.shardEmitter : this.dustEmitter;
+        emitter?.explode(beat === 2 ? 12 : 7, col + 0.5, 0.75, row + 0.5);
+      }),
+    );
+
+    this.unsubs.push(
+      eventBus.on('WALL_BREACHED', ({ col, row, x, z, prevTile }) => {
+        const mesh = this.destructibleMeshes.get(`${col},${row}`);
         if (mesh) {
           mesh.setVisible(false);
-          this.drywallMeshes.delete(`${col},${row}`);
+          this.destructibleMeshes.delete(`${col},${row}`);
         }
-        this.world?.addBox(x, 0.04, z, 0.92, 0.08, 0.92).setTint(0x64748b);
-        this.dustEmitter?.explode(24, x, 0.8, z);
+        this.world?.addBox(x, 0.04, z, 0.92, 0.08, 0.92).setTint(prevTile === 'GLASS_WALL' ? 0x38bdf8 : 0x64748b);
+        const emitter = prevTile === 'GLASS_WALL' ? this.shardEmitter : this.dustEmitter;
+        emitter?.explode(24, x, 0.8, z);
         this.rubblePool?.spawnBurst(x, z, 8);
       }),
     );
 
     this.unsubs.push(
-      eventBus.on('TOOL_FIRED', ({ toolId, fromX, fromZ, toX, toZ }) => {
-        this.toolProjStart = { x: fromX, z: fromZ };
-        this.toolProjEnd = { x: toX, z: toZ };
-        this.toolProjTimerSec = 0.22;
-        this.toolProjMesh.setTint(toolId === 'TOOL_FOAM' ? 0xe0f2fe : 0xfacc15);
+      eventBus.on('DECOY_PING', ({ x, z }) => {
+        this.shardEmitter?.explode(8, x, 0.55, z);
       }),
     );
 
@@ -794,7 +1041,6 @@ export class ElevatorScene extends Phaser.Scene {
     this.unsubs.push(
       eventBus.on('QUIT_TO_MENU_REQUESTED', () => {
         platformService.clearPauseReasons(['MODAL', 'USER']);
-        audioService.setThreatMode('OFF');
         this.scene.stop('ShopScene');
         this.scene.stop('HudScene');
         this.scene.start('MenuScene');

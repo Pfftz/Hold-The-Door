@@ -24,17 +24,20 @@ export function wireGameSessionCallbacks(): void {
     onChestCollected: (chest) => {
       audioService.playSfx('stack_bank');
       eventBus.emit('BANNER_MESSAGE', {
-        text: `VAULT CHEST +${chest.coinReward}c`,
+        text: `VAULT CHEST +${chest.coinReward}c (ALARM!)`,
         tone: 'REWARD',
       });
     },
     onFusePulled: () => {
       audioService.playSfx('fuse_pull');
-      audioService.setThreatMode('CRITICAL');
       eventBus.emit('BANNER_MESSAGE', {
-        text: 'FUSE PULLED! LIFT OPEN & TYRANT AWAKE!',
+        text: 'FUSE PULLED! POWER OUT & LIFT OPEN!',
         tone: 'DANGER',
       });
+    },
+    onPowerOutage: () => {
+      audioService.playSfx('power_outage');
+      eventBus.emit('POWER_OUTAGE_TRIGGERED');
     },
     onStackBanked: (count, payout, multiplier) => {
       audioService.playSfx('stack_bank');
@@ -61,13 +64,12 @@ export function wireGameSessionCallbacks(): void {
     onSecondChanceUsed: () => {
       audioService.playSfx('breach_repel');
       eventBus.emit('BANNER_MESSAGE', {
-        text: 'SECOND CHANCE! TYRANT STAGGERED',
+        text: 'SECOND CHANCE! STALKER STAGGERED',
         tone: 'WARN',
       });
     },
     onRevivePromptNeeded: () => {
       platformService.addPauseReason('MODAL');
-      audioService.setThreatMode('OFF');
       eventBus.emit('REVIVE_MODAL_REQUESTED', {
         coins: gameSession.economy.getCoins(),
         reviveCoinCost: GAME_DATA.economy.reviveCoinCost,
@@ -75,30 +77,53 @@ export function wireGameSessionCallbacks(): void {
         reviveSweepStreakCost: GAME_DATA.economy.reviveSweepStreakCost,
       });
     },
-    onWallTelegraphBeat: (col, row, beat) => {
-      audioService.playSfx('wall_crack');
-      eventBus.emit('WALL_TELEGRAPH_BEAT', { col, row, beat });
+    onWallTelegraphBeat: (col, row, beat, tile) => {
+      audioService.playSfx(tile === 'GLASS_WALL' ? 'glass_shatter' : 'wall_crack');
+      eventBus.emit('WALL_TELEGRAPH_BEAT', { col, row, beat, tile });
     },
-    onWallBreached: (col, row, x, z) => {
-      audioService.playSfx('wall_smash');
-      eventBus.emit('WALL_BREACHED', { col, row, x, z });
+    onWallBreached: (col, row, x, z, prevTile) => {
+      audioService.playSfx(prevTile === 'GLASS_WALL' ? 'glass_shatter' : 'wall_smash');
+      eventBus.emit('WALL_BREACHED', { col, row, x, z, prevTile });
       eventBus.emit('BANNER_MESSAGE', {
-        text: 'WALL SMASHED! NEW SHORTCUT',
+        text:
+          prevTile === 'GLASS_WALL'
+            ? 'GLASS SHATTERED!'
+            : prevTile === 'SEC_DOOR_CLOSED'
+              ? 'SECURITY DOOR RIPPED!'
+              : prevTile === 'VAULT_DESK'
+                ? 'DESK SMASHED!'
+                : 'WALL SMASHED!',
         tone: 'DANGER',
       });
     },
-    onToolFired: (evt) => {
-      audioService.playSfx(evt.toolId === 'TOOL_FOAM' ? 'synth_foam' : 'synth_banana');
-      eventBus.emit('TOOL_FIRED', {
-        toolId: evt.toolId,
-        fromX: evt.fromX,
-        fromZ: evt.fromZ,
-        toX: evt.toX,
-        toZ: evt.toZ,
+    onLungeWindup: (x, z) => {
+      audioService.playSfx('lunge_roar');
+      eventBus.emit('TYRANT_LUNGE_WINDUP', { x, z });
+      eventBus.emit('BANNER_MESSAGE', {
+        text: 'LUNGE INCOMING! DASH [SPACE]!',
+        tone: 'DANGER',
       });
     },
+    onSecDoorSlammed: (col, row) => {
+      audioService.playSfx('sec_door_slam');
+      eventBus.emit('SEC_DOOR_SLAMMED', { col, row });
+    },
+    onDashStarted: () => {
+      audioService.playSfx('dash_whoosh');
+    },
+    onDecoySpawned: (decoy) => {
+      audioService.playSfx('decoy_toss');
+      eventBus.emit('DECOY_SPAWNED', { x: decoy.x, z: decoy.z, durationSec: decoy.durationSec });
+      eventBus.emit('BANNER_MESSAGE', {
+        text: 'NOISE DECOY ACTIVE!',
+        tone: 'INFO',
+      });
+    },
+    onDecoyPing: (x, z) => {
+      audioService.playSfx('decoy_ping');
+      eventBus.emit('DECOY_PING', { x, z });
+    },
     onFloorSettled: (summary) => {
-      audioService.setThreatMode('OFF');
       audioService.playSfx('door_slam');
       if (summary.cleanSweep) {
         eventBus.emit('BANNER_MESSAGE', {
@@ -114,7 +139,6 @@ export function wireGameSessionCallbacks(): void {
       }
     },
     onRunEnded: (result) => {
-      audioService.setThreatMode('OFF');
       const finalScore = gameSession.economy.getTotalCoinsEarned();
       void platformService.clearActiveRun(finalScore).then(() => {
         const tier = gameSession.economy.getActiveToolTier();
@@ -138,6 +162,7 @@ export function buildHudSnapshot(): HudSnapshot {
   const eco = gameSession.economy;
   const tier = eco.getActiveToolTier();
   const stackCount = gameSession.stack.getCount();
+  const bp = gameSession.getBlueprint();
   const tyrantDistTiles = Math.hypot(
     gameSession.tyrant.x - gameSession.playerX,
     gameSession.tyrant.z - gameSession.playerZ,
@@ -146,6 +171,7 @@ export function buildHudSnapshot(): HudSnapshot {
     state: gameSession.getState(),
     floor: gameSession.getCurrentFloor(),
     targetVictoryFloor: gameSession.getTargetVictoryFloor(),
+    archetype: bp.archetype,
     bracketName: gameSession.getBracketForFloor().bracketName,
     coins: eco.getCoins(),
     stackCount,
@@ -155,12 +181,18 @@ export function buildHudSnapshot(): HudSnapshot {
     suitPlating: eco.getCurrentSuitPlating(),
     maxSuitPlating: eco.getMaxSuitPlating(),
     hasSecondChance: eco.getHasSecondChance(),
-    toolName: tier.name,
+    dashCooldownSec: gameSession.gadgets.getDashCooldownSec(),
+    dashReady: gameSession.gadgets.isDashReady(),
+    decoyCharges: gameSession.gadgets.getDecoyCharges(),
+    maxDecoyCharges: gameSession.gadgets.getMaxDecoyCharges(),
+    decoyCooldownSec: gameSession.gadgets.getDecoyCooldownSec(),
+    decoyReady: gameSession.gadgets.isDecoyReady(),
+    decoyTierName: tier.name,
     toolLevel: eco.getToolLevel(),
-    toolCooldownSec: gameSession.tool.getCooldownRemainingSec(),
-    toolReady: gameSession.tool.isReady(),
+    powerOutage: gameSession.isPowerOutage(),
     fuseUnlocked: gameSession.isFuseUnlocked(),
     onElevatorPad: gameSession.isPlayerOnElevatorPad(),
+    nearOpenSecDoor: gameSession.findNearestOpenSecDoor() !== null,
     closeEnabled: gameSession.canCloseDoor(),
     doorCloseMs: eco.getEffectiveDoorCloseMs(),
     bankedNpcsThisFloor: gameSession.getBankedNpcsThisFloor(),
@@ -169,6 +201,7 @@ export function buildHudSnapshot(): HudSnapshot {
     tyrantState: gameSession.tyrant.state,
     tyrantDistTiles,
     alarmSpeedMult: gameSession.tyrant.getAlarmSpeedMult(),
+    dreadIntensity: gameSession.getDreadIntensity(),
     paused: platformService.isPaused(),
   };
 }

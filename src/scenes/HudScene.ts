@@ -10,8 +10,10 @@ export class HudScene extends Phaser.Scene {
   private coinsText!: Phaser.GameObjects.Text;
   private stackText!: Phaser.GameObjects.Text;
   private plateText!: Phaser.GameObjects.Text;
-  private toolText!: Phaser.GameObjects.Text;
+  private statusText!: Phaser.GameObjects.Text;
   private closeBtn!: UiButton;
+  private dashBtn!: UiButton;
+  private decoyBtn!: UiButton;
   private pauseBtn!: UiButton;
 
   private bannerContainer!: Phaser.GameObjects.Container;
@@ -45,7 +47,7 @@ export class HudScene extends Phaser.Scene {
     this.devExpanded = false;
 
     this.buildTopBar();
-    this.buildCloseDoorControl();
+    this.buildActionArc();
     this.buildBanner();
     this.buildPauseOverlay();
     this.buildReviveOverlay();
@@ -75,7 +77,6 @@ export class HudScene extends Phaser.Scene {
   }
 
   private buildTopBar(): void {
-    // Keep top-right (580..720, 0..72) clear for YouTube Playables chrome.
     this.add
       .rectangle(292, 74, 560, 124, 0x141923, 0.94)
       .setStrokeStyle(2, 0x334155)
@@ -109,7 +110,7 @@ export class HudScene extends Phaser.Scene {
       color: '#38BDF8',
     });
 
-    this.toolText = this.add.text(30, 96, 'LV0 Banana [READY]  |  Pull Ring 2 Fuse', {
+    this.statusText = this.add.text(30, 96, 'Pull Ring 2 Fuse', {
       fontFamily: 'system-ui, -apple-system, sans-serif',
       fontSize: '16px',
       color: '#E2E8F0',
@@ -129,10 +130,10 @@ export class HudScene extends Phaser.Scene {
     });
   }
 
-  private buildCloseDoorControl(): void {
-    // Swallowing dead-zone around CLOSE prevents taps from starting the virtual joystick.
-    const deadZone = this.add.container(632, 1038).setSize(164, 168).setInteractive();
-    deadZone.on(
+  private buildActionArc(): void {
+    // Swallowing dead-zone around the 3-button arc keeps thumb taps off the virtual joystick.
+    const guard = this.add.container(572, 986).setSize(288, 290).setInteractive();
+    guard.on(
       Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN,
       (
         _pointer: Phaser.Input.Pointer,
@@ -144,16 +145,49 @@ export class HudScene extends Phaser.Scene {
       },
     );
 
+    this.decoyBtn = createUiButton(this, {
+      x: 632,
+      y: 882,
+      width: 114,
+      height: 114,
+      label: 'DECOY\n[Q]',
+      sublabel: '2/2',
+      fillColor: 0x451a03,
+      borderColor: 0xf97316,
+      textColor: '#FDE68A',
+      fontSize: 18,
+      radius: 14,
+      onPress: () => {
+        eventBus.emit('DECOY_REQUESTED');
+      },
+    });
+
+    this.dashBtn = createUiButton(this, {
+      x: 486,
+      y: 1054,
+      width: 114,
+      height: 114,
+      label: 'DASH\n[SPC]',
+      sublabel: 'READY',
+      fillColor: 0x0c4a6e,
+      borderColor: 0x38bdf8,
+      fontSize: 18,
+      radius: 14,
+      onPress: () => {
+        eventBus.emit('DASH_REQUESTED');
+      },
+    });
+
     this.closeBtn = createUiButton(this, {
       x: 632,
-      y: 1038,
+      y: 1030,
       width: 132,
-      height: 136,
+      height: 132,
       label: 'PULL\nFUSE',
       sublabel: '500ms',
       fillColor: 0x9f1239,
       borderColor: 0xfb7185,
-      fontSize: 21,
+      fontSize: 20,
       radius: 14,
       onPress: () => {
         eventBus.emit('CLOSE_DOOR_REQUESTED');
@@ -391,7 +425,7 @@ export class HudScene extends Phaser.Scene {
     this.devTelemetryText = this.add
       .text(-266, -38, '', {
         fontFamily: 'monospace',
-        fontSize: '13px',
+        fontSize: '12px',
         color: '#FDE68A',
         lineSpacing: 4,
       })
@@ -482,7 +516,7 @@ export class HudScene extends Phaser.Scene {
     this.unsubs.push(
       eventBus.on('REVIVE_MODAL_REQUESTED', (payload) => {
         this.reviveDetails.setText(
-          `Coins: ${payload.coins}c  |  Sweep Streak: ${payload.cleanSweepStreak}\nStagger Tyrant for 3.0s to recover (1x/run).`,
+          `Coins: ${payload.coins}c  |  Sweep Streak: ${payload.cleanSweepStreak}\nStagger Stalker for 3.0s to recover (1x/run).`,
         );
         this.reviveCoinsBtn.setEnabled(payload.coins >= payload.reviveCoinCost);
         this.reviveStreakBtn.setEnabled(payload.cleanSweepStreak >= payload.reviveSweepStreakCost);
@@ -496,7 +530,7 @@ export class HudScene extends Phaser.Scene {
           .setText(payload.result === 'VICTORY' ? 'PHASE A COMPLETE!' : 'EXTRACTION FAILED')
           .setColor(payload.result === 'VICTORY' ? '#34D399' : '#FDA4AF');
         this.endSummary.setText(
-          `Floors Cleared: ${payload.floorsCleared}\nNPCs Banked: ${payload.totalBankedNpcs}\nClean Sweeps: ${payload.cleanSweeps}\nCoins Earned: ${payload.totalCoinsEarned}c  (Best: ${payload.bestScore}c)\nTool: LV${payload.toolLevel} ${payload.toolName}`,
+          `Floors Cleared: ${payload.floorsCleared}\nNPCs Banked: ${payload.totalBankedNpcs}\nClean Sweeps: ${payload.cleanSweeps}\nCoins Earned: ${payload.totalCoinsEarned}c  (Best: ${payload.bestScore}c)\nGear: LV${payload.toolLevel} ${payload.toolName}`,
         );
         this.endOverlay.setVisible(true);
       }),
@@ -530,26 +564,44 @@ export class HudScene extends Phaser.Scene {
       .setText(`PLATE ${snap.suitPlating}/${snap.maxSuitPlating}`)
       .setColor(snap.suitPlating > 0 ? '#38BDF8' : '#CBD5E1');
 
-    const toolState = snap.toolReady ? 'READY' : `${snap.toolCooldownSec.toFixed(1)}s`;
-    const goalStr = snap.fuseUnlocked
-      ? `EXIT OPEN (${snap.bankedNpcsThisFloor}/${snap.totalRealNpcsOnFloor})`
-      : 'Pull Ring 2 Fuse';
-    this.toolText.setText(`LV${snap.toolLevel} ${snap.toolName} [${toolState}] | ${goalStr}`);
+    const mapLabel = snap.archetype.replace('_', ' ');
+    const goalStr = snap.powerOutage
+      ? `OUTAGE! EXIT (${snap.bankedNpcsThisFloor}/${snap.totalRealNpcsOnFloor})`
+      : `${mapLabel} | Pull Fuse`;
+    this.statusText.setText(goalStr);
 
-    this.closeBtn.setEnabled(snap.closeEnabled && !snap.paused);
+    this.dashBtn.setEnabled(snap.dashReady && !snap.paused);
+    this.dashBtn.setLabels(
+      'DASH\n[SPC]',
+      snap.dashReady ? 'VAULT' : `${snap.dashCooldownSec.toFixed(1)}s`,
+    );
+
+    this.decoyBtn.setEnabled(snap.decoyReady && !snap.paused);
+    this.decoyBtn.setLabels(
+      'DECOY\n[Q]',
+      snap.decoyCooldownSec > 0
+        ? `${snap.decoyCooldownSec.toFixed(1)}s`
+        : `${snap.decoyCharges}/${snap.maxDecoyCharges}`,
+    );
+
+    const primaryEnabled =
+      !snap.paused && (snap.closeEnabled || (snap.nearOpenSecDoor && !snap.onElevatorPad));
+    this.closeBtn.setEnabled(primaryEnabled);
     const label =
       snap.state === 'DOOR_CLOSING'
         ? 'CLOSING'
-        : !snap.fuseUnlocked
-          ? 'PULL\nFUSE'
-          : !snap.onElevatorPad
-            ? 'GO TO\nPAD'
-            : 'CLOSE\n[E]';
+        : snap.closeEnabled
+          ? 'CLOSE\n[E]'
+          : snap.nearOpenSecDoor
+            ? 'SLAM\n[E]'
+            : !snap.fuseUnlocked
+              ? 'PULL\nFUSE'
+              : 'GO TO\nPAD';
     this.closeBtn.setLabels(label, `${snap.doorCloseMs}ms`);
 
     if (import.meta.env.DEV && this.devExpanded) {
       this.devTelemetryText.setText(
-        `State: ${snap.state}\nTyrant: ${snap.tyrantState}\nDist: ${snap.tyrantDistTiles.toFixed(1)}m (${snap.alarmSpeedMult.toFixed(2)}x)`,
+        `${snap.archetype}\nStalker: ${snap.tyrantState}\nDist: ${snap.tyrantDistTiles.toFixed(1)}m (${snap.alarmSpeedMult.toFixed(2)}x)`,
       );
     }
   }

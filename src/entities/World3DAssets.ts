@@ -12,12 +12,21 @@ export interface TyrantRig3D {
   root: Phaser.GameObjects.Mesh3D;
   leftEye: Phaser.GameObjects.Mesh3D;
   rightEye: Phaser.GameObjects.Mesh3D;
-  starsGroup: Phaser.GameObjects.Mesh3D;
 }
 
 export interface FuseRig3D {
   root: Phaser.GameObjects.Mesh3D;
   core: Phaser.GameObjects.Mesh3D;
+}
+
+export interface DecoyRig3D {
+  root: Phaser.GameObjects.Mesh3D;
+  strobe: Phaser.GameObjects.Mesh3D;
+}
+
+export interface CrawlingNpcRig3D {
+  root: Phaser.GameObjects.Mesh3D;
+  marker: Phaser.GameObjects.Mesh3D;
 }
 
 export function ensureDioramaTextures(scene: Phaser.Scene): void {
@@ -62,7 +71,6 @@ export function ensureDioramaTextures(scene: Phaser.Scene): void {
       ctx.moveTo(32, 0);
       ctx.lineTo(32, 64);
       ctx.stroke();
-      // Subtle amber baseboard band marks smashable drywall partitions at a glance.
       ctx.fillStyle = '#B45309';
       ctx.fillRect(0, 54, 64, 10);
       tex.refresh();
@@ -89,6 +97,39 @@ export function ensureDioramaTextures(scene: Phaser.Scene): void {
       tex.refresh();
     }
   }
+
+  if (!scene.textures.exists('tex_desk')) {
+    const tex = scene.textures.createCanvas('tex_desk', 64, 64);
+    if (tex) {
+      const ctx = tex.getContext();
+      ctx.fillStyle = '#78350F';
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, 60, 60);
+      // Light center arrow stripe marks vaultable barriers clearly.
+      ctx.fillStyle = '#FBBF24';
+      ctx.fillRect(24, 12, 16, 40);
+      tex.refresh();
+    }
+  }
+
+  if (!scene.textures.exists('tex_sec_door')) {
+    const tex = scene.textures.createCanvas('tex_sec_door', 64, 64);
+    if (tex) {
+      const ctx = tex.getContext();
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.fillStyle = '#F59E0B';
+      for (let i = -32; i < 96; i += 16) {
+        ctx.fillRect(i, 48, 8, 16);
+      }
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, 60, 60);
+      tex.refresh();
+    }
+  }
 }
 
 function parseColor(hex: string): number {
@@ -106,7 +147,7 @@ export function createPlayerRig(world: Phaser.GameObjects.World3D): PlayerRig3D 
     .addBox(0, 1.19, 0.2, 0.34, 0.14, 0.08)
     .setTint(0x22d3ee)
     .setLighting(false)
-    .setGlow(0.7);
+    .setGlow(0.75);
 
   const stackAnchor = world.addContainer(0, 1.48, -0.1);
   root.add([legs, body, pack, head, visor, stackAnchor]);
@@ -182,6 +223,22 @@ export function createNpcRig(
   return root;
 }
 
+export function createCrawlingNpcRig(
+  world: Phaser.GameObjects.World3D,
+  entityId: string,
+  colorHex: string,
+  isGolden: boolean,
+): CrawlingNpcRig3D {
+  const root = createNpcRig(world, entityId, colorHex, isGolden);
+  root.rotationZ = -0.95;
+  const marker = world
+    .addBox(0, 0.12, 0, 1.05, 0.24, 0.08)
+    .setTint(0xffe600)
+    .setLighting(false);
+  root.add(marker);
+  return { root, marker };
+}
+
 export function createVaultChestRig(world: Phaser.GameObjects.World3D): Phaser.GameObjects.Mesh3D {
   const root = world.addContainer(0, 0, 0);
   const body = world.addBox(0, 0.32, 0, 0.78, 0.56, 0.58).setTint(0xb45309);
@@ -189,7 +246,7 @@ export function createVaultChestRig(world: Phaser.GameObjects.World3D): Phaser.G
     .addBox(0, 0.52, 0, 0.84, 0.12, 0.64)
     .setTint(0xfbbf24)
     .setLighting(false)
-    .setGlow(0.7);
+    .setGlow(0.75);
   root.add([body, band]);
   return root;
 }
@@ -204,6 +261,18 @@ export function createFuseRig(world: Phaser.GameObjects.World3D): FuseRig3D {
     .setGlow(1.0);
   root.add([pedestal, core]);
   return { root, core };
+}
+
+export function createDecoyRig(world: Phaser.GameObjects.World3D): DecoyRig3D {
+  const root = world.addContainer(0, 0, 0).setVisible(false);
+  const box = world.addBox(0, 0.24, 0, 0.52, 0.38, 0.36).setTint(0xf97316);
+  const strobe = world
+    .addSphere(0, 0.56, 0, 0.16, undefined, undefined, 8)
+    .setTint(0x22d3ee)
+    .setLighting(false)
+    .setGlow(1.0);
+  root.add([box, strobe]);
+  return { root, strobe };
 }
 
 export function createTyrantRig(world: Phaser.GameObjects.World3D): TyrantRig3D {
@@ -222,17 +291,6 @@ export function createTyrantRig(world: Phaser.GameObjects.World3D): TyrantRig3D 
     .setLighting(false)
     .setGlow(1.0);
 
-  const starsGroup = world.addContainer(0, 2.25, 0).setVisible(false);
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2;
-    const star = world
-      .addBox(Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.18, 0.18, 0.18)
-      .setTint(0xfbbf24)
-      .setLighting(false)
-      .setGlow(0.9);
-    starsGroup.add(star);
-  }
-
-  root.add([coat, shoulders, head, leftEye, rightEye, starsGroup]);
-  return { root, leftEye, rightEye, starsGroup };
+  root.add([coat, shoulders, head, leftEye, rightEye]);
+  return { root, leftEye, rightEye };
 }

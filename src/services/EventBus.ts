@@ -1,9 +1,16 @@
-import type { ExtractionState, RunSaveData, TyrantState } from '../types/schema';
+import type {
+  ExtractionState,
+  FloorArchetype,
+  RunSaveData,
+  TileType,
+  TyrantState,
+} from '../types/schema';
 
 export interface HudSnapshot {
   state: ExtractionState;
   floor: number;
   targetVictoryFloor: number;
+  archetype: FloorArchetype;
   bracketName: string;
   coins: number;
   stackCount: number;
@@ -13,12 +20,18 @@ export interface HudSnapshot {
   suitPlating: number;
   maxSuitPlating: number;
   hasSecondChance: boolean;
-  toolName: string;
+  dashCooldownSec: number;
+  dashReady: boolean;
+  decoyCharges: number;
+  maxDecoyCharges: number;
+  decoyCooldownSec: number;
+  decoyReady: boolean;
+  decoyTierName: string;
   toolLevel: number;
-  toolCooldownSec: number;
-  toolReady: boolean;
+  powerOutage: boolean;
   fuseUnlocked: boolean;
   onElevatorPad: boolean;
+  nearOpenSecDoor: boolean;
   closeEnabled: boolean;
   doorCloseMs: number;
   bankedNpcsThisFloor: number;
@@ -27,6 +40,7 @@ export interface HudSnapshot {
   tyrantState: TyrantState;
   tyrantDistTiles: number;
   alarmSpeedMult: number;
+  dreadIntensity: number;
   paused: boolean;
 }
 
@@ -34,15 +48,22 @@ export interface GameEventMap {
   HUD_SNAPSHOT: HudSnapshot;
   BANNER_MESSAGE: { text: string; tone: 'INFO' | 'WARN' | 'DANGER' | 'REWARD' };
   CLOSE_DOOR_REQUESTED: void;
+  SLAM_DOOR_REQUESTED: void;
+  DASH_REQUESTED: void;
+  DECOY_REQUESTED: void;
+  POWER_OUTAGE_TRIGGERED: void;
   SHOP_OPEN_REQUESTED: { save: RunSaveData };
   SHOP_CLOSED_NEXT_FLOOR: void;
   PAUSE_TOGGLE_REQUESTED: void;
   QUIT_TO_MENU_REQUESTED: void;
   NEW_RUN_REQUESTED: { startFloor: number };
   DEV_ACTION: { action: 'ADD_COINS_500' | 'WARP_TO_FUSE' | 'WARP_TO_PAD' };
-  WALL_TELEGRAPH_BEAT: { col: number; row: number; beat: 1 | 2 };
-  WALL_BREACHED: { col: number; row: number; x: number; z: number };
-  TOOL_FIRED: { toolId: string; fromX: number; fromZ: number; toX: number; toZ: number };
+  WALL_TELEGRAPH_BEAT: { col: number; row: number; beat: 1 | 2; tile: TileType };
+  WALL_BREACHED: { col: number; row: number; x: number; z: number; prevTile: TileType };
+  SEC_DOOR_SLAMMED: { col: number; row: number };
+  DECOY_SPAWNED: { x: number; z: number; durationSec: number };
+  DECOY_PING: { x: number; z: number };
+  TYRANT_LUNGE_WINDUP: { x: number; z: number };
   STACK_BANKED: { count: number; payout: number; multiplier: number };
   REVIVE_MODAL_REQUESTED: {
     coins: number;
