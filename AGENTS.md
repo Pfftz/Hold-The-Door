@@ -1,6 +1,6 @@
 # AGENTS.md: Hold The Door! (Spec v3, Codename: FLOOR 50)
 
-Operational rules, architectural boundaries, and tooling profile for coding agents working in this repository.
+Operational rules and architectural boundaries for coding agents working in this repository.
 
 ## 1. Project Identity & Constraints
 
@@ -31,30 +31,7 @@ Keep rendering, pure logic, platform services, and static balance data strictly 
 - **Code Comments (`antislop-code`):** Write comments only to explain non-obvious invariants, math formulas, or platform quirks. Do not write narrating comments that restate the next line of code.
 - **No Patch Scripts:** Edit source files directly instead of running external scripts that rewrite source or styles via string replacement.
 
-## 4. MCP Execution & Tool Routing Profile
-
-Always inspect connected MCP servers at session start and route tasks by tool purpose:
-
-| Task Type | Primary Tool | Rule |
-|---|---|---|
-| Official syntax, SDK signatures, package configs | `context7` | Mandatory first stop for Vite, Phaser 4, TypeScript, and Vitest. Never guess SDK methods from memory. Read local `phaser4-core` and `world3d` skills before editing Phaser code. |
-| Architecture, schemas, FSM transitions, multi-file refactors | `sequential-thinking` | Run at least 3 focused thinking steps before writing code. |
-| Literal stack traces and obscure build/runtime errors | `exa` | Query the exact error message or minimal reproduction context for GitHub issues and fixes. |
-| Unchosen third-party services outside `context7` | `parallel-search` + `exa` | Skip stack-comparison searches when the stack is already decided (Phaser, Vite, TS). |
-| Live n8n workflows | `n8n` | Read-only inspection by default. Never execute, activate, deactivate, update, or delete live workflows without explicit user confirmation. |
-
-### Local CLI Optimizers
-
-- **RTK (`rtk`):** Prefix routine shell commands with `rtk` (for example, `rtk git status`) to compress terminal output. Rules live in `.agents/rules/antigravity-rtk-rules.md`.
-- **Graphify (`graphify`):** Run locally only after core `src/` modules exist and pass build checks. Confirm `graphify-out/` and `.graphify/` remain ignored in `.gitignore` and never show up untracked in `rtk git status`.
-
-### Chaining Protocols
-
-- **Protocol A (New Feature / SDK Integration):** `context7` -> `sequential-thinking` (3+ steps) -> Write Code -> `vitest run` + `tsc --noEmit` + `npm run build`.
-- **Protocol B (Breaking Bug / Build Failure):** `exa` (if trace is non-obvious) -> `sequential-thinking` -> Patch Code -> `vitest run` + `tsc --noEmit` + build check.
-- **Protocol C (Open Tech Stack Selection):** `parallel-search` -> `exa` -> `sequential-thinking` (skip for pre-decided Phaser/Vite/TS stack).
-
-## 5. Current Phase & Antislop Enforcement
+## 4. Current Phase & Antislop Enforcement
 
 - **Current Repository State:** **Spec v3 Pivot is locked in `docs/SPEC.md` and `BRAIN.md`**, awaiting user confirmation before modifying `src/` for **Phase A (`Floors 10` down to `6`)**. Current `src/` and `tests/` still contain the verified v2 stationary prototype untouched until Phase A begins.
 - **Antislop Mode:** Mode 1 (DURING planning and execution). Enforce zero em dashes (R-02), WCAG AA contrast `>= 4.5:1` for normal text and `3:1` for large text (R-25), minimum `44x44px` physical CSS tap targets (`>= 88x88` logical units in `720x1280` `Phaser.Scale.FIT`, `>= 108x108` for `CLOSE DOOR [E]` and Phase B `DROP [Q]`, R-03), zero dead interactive controls (R-26), explicit loading/empty/error/WebGL-fallback/end states (R-27), and non-conflicting keyboard operation (`WASD`/Arrows, `E`/`Enter`, `Q`/`Space`, `Escape`, R-32).
@@ -65,10 +42,10 @@ Always inspect connected MCP servers at session start and route tasks by tool pu
 Mode: Mode 1 (DURING planning and execution).
 Visual Scope: Spec v3 Phase A uses intentional World3D geometric greybox primitives; full mascot-horror DESIGN.md is deferred to Milestone 2.
 For UI, copy, accessibility, mobile layout, or code comments work, apply the installed Antislop skills:
-- Core filter: `/Users/nomina/.gemini/config/plugins/antislop/skills/antislop/SKILL.md`
-- UI / visual: `/Users/nomina/.gemini/config/plugins/antislop/skills/antislop-ui/SKILL.md`
-- Copy & text: `/Users/nomina/.gemini/config/plugins/antislop/skills/antislop-copywriting/SKILL.md`
-- People & contrast: `/Users/nomina/.gemini/config/plugins/antislop/skills/antislop-human/SKILL.md`
-- Mobile / responsive: `/Users/nomina/.gemini/config/plugins/antislop/skills/antislop-layoutmobile/SKILL.md`
-- Code comments: `/Users/nomina/.gemini/config/plugins/antislop/skills/antislop-code/SKILL.md`
+- Core filter: `antislop`
+- UI / visual: `antislop-ui`
+- Copy & text: `antislop-copywriting`
+- People & contrast: `antislop-human`
+- Mobile / responsive: `antislop-layoutmobile`
+- Code comments: `antislop-code`
 <!-- antislop:end -->

@@ -1,8 +1,11 @@
 import type {
   ExtractionState,
   FloorArchetype,
+  LiftEdge,
   RunSaveData,
+  StageShape,
   TileType,
+  TrapType,
   TyrantState,
 } from '../types/schema';
 
@@ -11,6 +14,11 @@ export interface HudSnapshot {
   floor: number;
   targetVictoryFloor: number;
   archetype: FloorArchetype;
+  stageShape: StageShape;
+  exitLiftEdge: LiftEdge;
+  mimicRevealed: boolean;
+  mimicTellRatio: number;
+  objectiveHint: string;
   bracketName: string;
   coins: number;
   stackCount: number;
@@ -51,6 +59,21 @@ export interface GameEventMap {
   SLAM_DOOR_REQUESTED: void;
   DASH_REQUESTED: void;
   DECOY_REQUESTED: void;
+  DROP_MIMIC_REQUESTED: void;
+  EXIT_LIFT_UNLOCKED: { x: number; z: number; edge: LiftEdge };
+  TRAP_TELEGRAPH: { uid: string; type: TrapType; x: number; z: number };
+  TRAP_TRIGGERED: {
+    uid: string;
+    type: TrapType;
+    target: 'PLAYER' | 'TYRANT';
+    x: number;
+    z: number;
+    callout: string;
+  };
+  TRAP_COUNTERED: { uid: string; type: TrapType; x: number; z: number; bonusCoins: number };
+  MIMIC_REVEALED: { tellDurationSec: number };
+  MIMIC_EXPOSED: { x: number; z: number; bonusCoins: number };
+  MIMIC_AMBUSH: void;
   POWER_OUTAGE_TRIGGERED: void;
   SHOP_OPEN_REQUESTED: { save: RunSaveData };
   SHOP_CLOSED_NEXT_FLOOR: void;

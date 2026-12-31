@@ -12,6 +12,7 @@ dist-ssr/
 graphify-out/
 .graphify/
 .agents/skills/
+.agents/rules/antigravity-rtk-rules.md
 
 # OS, logs, and editor artifacts
 .DS_Store

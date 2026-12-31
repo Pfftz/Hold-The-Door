@@ -1,5 +1,6 @@
 export type TileType =
   | 'SOLID_CONCRETE'
+  | 'VOID'
   | 'DRYWALL'
   | 'DRYWALL_RUBBLE'
   | 'GLASS_WALL'
@@ -11,6 +12,41 @@ export type TileType =
   | 'DOOR_GATE'
   | 'HAZARD_FIRE'
   | 'HAZARD_STEAM';
+
+export type StageShape =
+  | 'RECT'
+  | 'L_SHAPE'
+  | 'ZIGZAG'
+  | 'H_WINGS'
+  | 'U_COURTYARD';
+
+export type LiftEdge = 'N' | 'S' | 'E' | 'W';
+
+export interface LiftSpec {
+  edge: LiftEdge;
+  spawn: Vec2;
+  padTiles: GridCell[];
+  doorGateTiles: GridCell[];
+  lobbyAnchor: GridCell;
+}
+
+export type TrapType =
+  | 'TRAP_LOOSE_TILE'
+  | 'TRAP_CLOWN_MAT'
+  | 'TRAP_SOAP_SLIDE'
+  | 'TRAP_FAKE_VIP';
+
+export interface FloorTrapSpawn {
+  uid: string;
+  type: TrapType;
+  col: number;
+  row: number;
+  x: number;
+  z: number;
+  state: 'ARMED' | 'TELEGRAPH' | 'TRIGGERED' | 'DISABLED';
+  telegraphRemainingSec: number;
+  cooldownSec: number;
+}
 
 export type FloorArchetype =
   | 'CUBICLE_MAZE'
@@ -145,6 +181,8 @@ export interface FloorBracketConfig {
   goldenNpcCount: number;
   vaultChestCount: number;
   hazardPocketCount: number;
+  trapCountMin: number;
+  trapCountMax: number;
   mimicChancePct: number;
   tyrantSpeedMult: number;
   drywallBreakRatio: number;
@@ -201,6 +239,12 @@ export interface EconomyConfig {
   crawlerGraceSec: number;
   crawlerSnatchRangeTiles: number;
   crawlerSpeedTilesPerSec: number;
+  trapLooseSlowSec: number;
+  trapSoapSlideDistTiles: number;
+  trapSoapSlideDurationSec: number;
+  trapClownNoiseRadiusTiles: number;
+  trapFakeVipKnockbackTiles: number;
+  trapCounterBonusCoins: number;
 }
 
 export interface RunSaveData {

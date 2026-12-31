@@ -47,5 +47,11 @@
   "maxActivePointLights": 2,
   "crawlerGraceSec": 0.75,
   "crawlerSnatchRangeTiles": 1.35,
-  "crawlerSpeedTilesPerSec": 1.25
+  "crawlerSpeedTilesPerSec": 1.25,
+  "trapLooseSlowSec": 0.9,
+  "trapSoapSlideDistTiles": 2.5,
+  "trapSoapSlideDurationSec": 0.35,
+  "trapClownNoiseRadiusTiles": 12,
+  "trapFakeVipKnockbackTiles": 1.5,
+  "trapCounterBonusCoins": 15
 }

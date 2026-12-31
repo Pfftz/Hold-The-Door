@@ -48,6 +48,11 @@ export function validateGameData(data: GameDataBundle = GAME_DATA): string[] {
     if (bracket.gridSize < 20) {
       errors.push(`Bracket ${bracket.bracketId} gridSize must be >= 20.`);
     }
+    if (bracket.trapCountMin < 0 || bracket.trapCountMax < bracket.trapCountMin) {
+      errors.push(
+        `Bracket ${bracket.bracketId} trapCountMin/Max must satisfy 0 <= min <= max.`,
+      );
+    }
     for (const id of bracket.allowedEntityIds) {
       const entity = entityMap.get(id);
       if (!entity) {
@@ -78,6 +83,20 @@ export function validateGameData(data: GameDataBundle = GAME_DATA): string[] {
 
   if (data.economy.startFloor <= data.economy.phaseAVictoryFloor) {
     errors.push('economy.startFloor must be > economy.phaseAVictoryFloor.');
+  }
+
+  const trapValues: Array<[string, number]> = [
+    ['trapLooseSlowSec', data.economy.trapLooseSlowSec],
+    ['trapSoapSlideDistTiles', data.economy.trapSoapSlideDistTiles],
+    ['trapSoapSlideDurationSec', data.economy.trapSoapSlideDurationSec],
+    ['trapClownNoiseRadiusTiles', data.economy.trapClownNoiseRadiusTiles],
+    ['trapFakeVipKnockbackTiles', data.economy.trapFakeVipKnockbackTiles],
+    ['trapCounterBonusCoins', data.economy.trapCounterBonusCoins],
+  ];
+  for (const [key, value] of trapValues) {
+    if (value <= 0) {
+      errors.push(`economy.${key} must be > 0.`);
+    }
   }
 
   return errors;

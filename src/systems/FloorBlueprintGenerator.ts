@@ -1,8 +1,11 @@
 import type {
   FloorArchetype,
   FloorBracketConfig,
+  FloorTrapSpawn,
   GridCell,
+  LiftSpec,
   NpcEntityConfig,
+  StageShape,
   TileType,
   Vec2,
 } from '../types/schema';
@@ -38,16 +41,22 @@ export interface FloorChestSpawn {
 export interface FloorBlueprint {
   floorNumber: number;
   archetype: FloorArchetype;
+  stageShape: StageShape;
   size: number;
   grid: TileType[][];
+  entryLift: LiftSpec;
+  exitLift: LiftSpec;
   elevatorSpawn: Vec2;
   elevatorPadTiles: GridCell[];
   doorGateTiles: GridCell[];
   doorGateRow: number;
   fusePos: Vec2;
   cablePath: GridCell[];
+  fuseCablePath: GridCell[];
+  exitCablePath: GridCell[];
   npcs: FloorNpcSpawn[];
   vaultChests: FloorChestSpawn[];
+  traps: FloorTrapSpawn[];
   tyrantSpawn: Vec2;
   patrolWaypoints: Vec2[];
   roomCount: number;
@@ -594,19 +603,33 @@ export function generateFloorBlueprint(
   const loopsVerified = validateBlueprintLoops(grid, cableStart, fuseCell, vaultCell);
   const destructibleInteriorRatio = measureDestructibleRatio(grid, doorGateRow);
 
+  const legacyLift: LiftSpec = {
+    edge: 'S',
+    spawn: { x: centerCol + 0.5, z: doorGateRow + 1.6 },
+    padTiles: elevatorPadTiles,
+    doorGateTiles,
+    lobbyAnchor: cableStart,
+  };
+
   return {
     floorNumber,
     archetype,
+    stageShape: 'RECT',
     size,
     grid,
-    elevatorSpawn: { x: centerCol + 0.5, z: doorGateRow + 1.6 },
+    entryLift: legacyLift,
+    exitLift: legacyLift,
+    elevatorSpawn: { ...legacyLift.spawn },
     elevatorPadTiles,
     doorGateTiles,
     doorGateRow,
     fusePos: { x: fuseCell.col + 0.5, z: fuseCell.row + 0.5 },
     cablePath,
+    fuseCablePath: cablePath,
+    exitCablePath: [...cablePath].reverse(),
     npcs,
     vaultChests,
+    traps: [],
     tyrantSpawn: { ...tyrantStart },
     patrolWaypoints,
     roomCount: 9,

@@ -31,6 +31,7 @@ export function isTileWalkable(
     case 'DOOR_GATE':
       return actor === 'PLAYER' ? doorGateOpen : false;
     case 'SOLID_CONCRETE':
+    case 'VOID':
     case 'DRYWALL':
     case 'GLASS_WALL':
     case 'SEC_DOOR_CLOSED':
@@ -89,7 +90,12 @@ export function hasLineOfSight(
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
     const tile = getTileAtWorld(grid, x1 + (x2 - x1) * t, z1 + (z2 - z1) * t);
-    if (tile === 'SOLID_CONCRETE' || tile === 'DRYWALL' || tile === 'SEC_DOOR_CLOSED') {
+    if (
+      tile === 'SOLID_CONCRETE' ||
+      tile === 'VOID' ||
+      tile === 'DRYWALL' ||
+      tile === 'SEC_DOOR_CLOSED'
+    ) {
       return false;
     }
     if (!seeThroughGlass && tile === 'GLASS_WALL') {

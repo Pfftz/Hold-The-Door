@@ -2,7 +2,9 @@ import type { GameDataBundle } from '../data';
 import type {
   ExtractionState,
   FloorBracketConfig,
+  FloorTrapSpawn,
   GridCell,
+  LiftEdge,
   RunSaveData,
   TileType,
 } from '../types/schema';
@@ -65,6 +67,13 @@ export interface ExtractionCallbacks {
   onDashStarted?: () => void;
   onDecoySpawned?: (decoy: ActiveDecoy) => void;
   onDecoyPing?: (x: number, z: number) => void;
+  onExitLiftUnlocked?: (x: number, z: number, edge: LiftEdge) => void;
+  onTrapTelegraph?: (trap: FloorTrapSpawn) => void;
+  onTrapTriggered?: (trap: FloorTrapSpawn, target: 'PLAYER' | 'TYRANT', callout: string) => void;
+  onTrapCountered?: (trap: FloorTrapSpawn, bonusCoins: number) => void;
+  onMimicRevealed?: (tellDurationSec: number) => void;
+  onMimicExposed?: (x: number, z: number, bonusCoins: number) => void;
+  onMimicAmbush?: () => void;
   onFloorSettled?: (summary: FloorSettledSummary) => void;
   onAutoSave?: (save: RunSaveData) => void;
   onRunEnded?: (result: 'VICTORY' | 'GAME_OVER') => void;
@@ -173,6 +182,26 @@ export class ExtractionStateMachine {
 
   public getBlueprint(): FloorBlueprint {
     return this.blueprint;
+  }
+
+  public getTraps(): readonly FloorTrapSpawn[] {
+    return this.blueprint.traps;
+  }
+
+  public isMimicRevealed(): boolean {
+    return false;
+  }
+
+  public getMimicTellRatio(): number {
+    return 0;
+  }
+
+  public getObjectiveHint(): string {
+    return this.fuseUnlocked ? 'FIND NEW EXIT LIFT!' : 'FIND FUSE';
+  }
+
+  public requestDropMimic(): boolean {
+    return false;
   }
 
   public getRemainingNpcs(): readonly FloorNpcSpawn[] {
