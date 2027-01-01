@@ -1,4 +1,36 @@
-import type { GridCell, TileType, Vec2, WalkActor } from '../types/schema';
+import type { GridCell, LiftSpec, TileType, Vec2, WalkActor } from '../types/schema';
+
+export interface LiftWalkContext {
+  entryLift?: LiftSpec;
+  exitLift?: LiftSpec;
+  entryLiftLocked?: boolean;
+  fuseUnlocked?: boolean;
+}
+
+export function isTileInList(
+  col: number,
+  row: number,
+  cells: readonly GridCell[],
+): boolean {
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i];
+    if (cell && cell.col === col && cell.row === row) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isTileInLift(
+  col: number,
+  row: number,
+  lift: LiftSpec,
+): boolean {
+  return (
+    isTileInList(col, row, lift.padTiles) ||
+    isTileInList(col, row, lift.doorGateTiles)
+  );
+}
 
 export function isDestructibleByTyrant(tile: TileType): boolean {
   return (
@@ -37,6 +69,48 @@ export function isTileWalkable(
     case 'SEC_DOOR_CLOSED':
       return false;
   }
+}
+
+export function isCellWalkableWithLifts(
+  tile: TileType,
+  col: number,
+  row: number,
+  actor: WalkActor,
+  doorGateOpen: boolean,
+  isVaulting = false,
+  liftContext?: LiftWalkContext,
+): boolean {
+  if (!liftContext) {
+    return isTileWalkable(tile, actor, doorGateOpen, isVaulting);
+  }
+
+  const { entryLift, exitLift, entryLiftLocked, fuseUnlocked } = liftContext;
+
+  if (entryLift) {
+    if (isTileInList(col, row, entryLift.padTiles)) {
+      if (actor === 'TYRANT') return false;
+      return isTileWalkable(tile, actor, doorGateOpen, isVaulting);
+    }
+    if (isTileInList(col, row, entryLift.doorGateTiles)) {
+      if (actor === 'TYRANT') return false;
+      if (entryLiftLocked) return false;
+      return isTileWalkable(tile, actor, true, isVaulting);
+    }
+  }
+
+  if (exitLift) {
+    if (isTileInList(col, row, exitLift.padTiles)) {
+      if (actor === 'TYRANT') return false;
+      return isTileWalkable(tile, actor, doorGateOpen, isVaulting);
+    }
+    if (isTileInList(col, row, exitLift.doorGateTiles)) {
+      if (actor === 'TYRANT') return false;
+      if (!fuseUnlocked) return false;
+      return isTileWalkable(tile, actor, true, isVaulting);
+    }
+  }
+
+  return isTileWalkable(tile, actor, doorGateOpen, isVaulting);
 }
 
 export function getTileAt(grid: TileType[][], col: number, row: number): TileType {
@@ -113,6 +187,7 @@ function resolveCircleVsTileOverlaps(
   actor: WalkActor,
   doorGateOpen: boolean,
   isVaulting: boolean,
+  liftContext?: LiftWalkContext,
 ): Vec2 {
   let outX = x;
   let outZ = z;
@@ -124,7 +199,17 @@ function resolveCircleVsTileOverlaps(
   for (let row = minRow; row <= maxRow; row++) {
     for (let col = minCol; col <= maxCol; col++) {
       const tile = getTileAt(grid, col, row);
-      if (isTileWalkable(tile, actor, doorGateOpen, isVaulting)) {
+      if (
+        isCellWalkableWithLifts(
+          tile,
+          col,
+          row,
+          actor,
+          doorGateOpen,
+          isVaulting,
+          liftContext,
+        )
+      ) {
         continue;
       }
 
@@ -170,6 +255,7 @@ export function resolveCircleGridMove(
   actor: WalkActor,
   doorGateOpen: boolean,
   isVaulting = false,
+  liftContext?: LiftWalkContext,
 ): Vec2 {
   const maxDelta = Math.max(Math.abs(dx), Math.abs(dz));
   const steps = Math.max(1, Math.ceil(maxDelta / 0.22));
@@ -188,6 +274,7 @@ export function resolveCircleGridMove(
       actor,
       doorGateOpen,
       isVaulting,
+      liftContext,
     );
     curX = afterX.x;
     curZ = afterX.z;
@@ -200,6 +287,7 @@ export function resolveCircleGridMove(
       actor,
       doorGateOpen,
       isVaulting,
+      liftContext,
     );
     curX = afterZ.x;
     curZ = afterZ.z;
@@ -213,6 +301,7 @@ export interface PathSearchOptions {
   doorGateOpen: boolean;
   destructibleCosts?: Partial<Record<TileType, number>>;
   blockedCellPredicate?: (col: number, row: number) => boolean;
+  liftContext?: LiftWalkContext;
 }
 
 export interface PathSearchResult {
@@ -298,7 +387,17 @@ export function findGridPath(
 
       const tile = getTileAt(grid, nc, nr);
       let stepCost = 1;
-      if (!isTileWalkable(tile, options.actor, options.doorGateOpen, false)) {
+      if (
+        !isCellWalkableWithLifts(
+          tile,
+          nc,
+          nr,
+          options.actor,
+          options.doorGateOpen,
+          false,
+          options.liftContext,
+        )
+      ) {
         const overrideCost = options.destructibleCosts?.[tile];
         if (overrideCost !== undefined) {
           stepCost = overrideCost;

@@ -5,6 +5,7 @@ import type {
   FloorTrapSpawn,
   GridCell,
   LiftEdge,
+  LiftSpec,
   RunSaveData,
   TileType,
 } from '../types/schema';
@@ -20,12 +21,50 @@ import {
   getTileAt,
   findGridPath,
   hasLineOfSight,
-  isOnTileType,
+  isTileInLift,
+  isTileInList,
   resolveCircleGridMove,
   setTileAt,
+  type LiftWalkContext,
 } from './GridCollisionSystem';
 import { ShoulderStackSystem, type StackedNpc } from './ShoulderStackSystem';
+import { TrapSystem } from './TrapSystem';
 import { TyrantAiSystem } from './TyrantAiSystem';
+
+function circleIntersectsCell(
+  x: number,
+  z: number,
+  radius: number,
+  col: number,
+  row: number,
+): boolean {
+  const closestX = Math.max(col, Math.min(x, col + 1));
+  const closestZ = Math.max(row, Math.min(z, row + 1));
+  const dx = x - closestX;
+  const dz = z - closestZ;
+  return dx * dx + dz * dz < radius * radius;
+}
+
+function circleTouchesLift(
+  x: number,
+  z: number,
+  radius: number,
+  lift: LiftSpec,
+): boolean {
+  return (
+    lift.padTiles.some((c) => circleIntersectsCell(x, z, radius, c.col, c.row)) ||
+    lift.doorGateTiles.some((c) => circleIntersectsCell(x, z, radius, c.col, c.row))
+  );
+}
+
+function isCellFrontPad(col: number, row: number, lift: LiftSpec): boolean {
+  if (!isTileInList(col, row, lift.padTiles)) {
+    return false;
+  }
+  return lift.doorGateTiles.some(
+    (g) => Math.abs(g.col - col) + Math.abs(g.row - row) === 1,
+  );
+}
 
 export interface CrawlingNpc {
   npc: StackedNpc;
@@ -85,6 +124,7 @@ export class ExtractionStateMachine {
   public readonly stack: ShoulderStackSystem;
   public readonly tyrant: TyrantAiSystem;
   public readonly gadgets: GadgetSystem;
+  public readonly traps: TrapSystem;
 
   public playerX = 14.5;
   public playerZ = 25.6;
@@ -113,11 +153,18 @@ export class ExtractionStateMachine {
   private totalRealNpcsOnFloor = 0;
   private bankedNpcsThisFloor = 0;
   private firstDeliveryRepairSpent = false;
+  private entryLiftLocked = false;
   private fuseUnlocked = false;
   private powerOutage = false;
   private stateTimerSec = 0;
   private playerIFramesSec = 0;
   private adrenalineRemainingSec = 0;
+  private playerSlowRemainingSec = 0;
+  private playerSlowMult = 1;
+  private mimicCarriedElapsedSec = 0;
+  private mimicRevealed = false;
+  private readonly mimicTellDelaySec: number;
+  private readonly mimicTellDurationSec: number;
   private callbacks: ExtractionCallbacks = {};
 
   constructor(data: GameDataBundle, options: ExtractionMachineOptions) {
@@ -133,10 +180,21 @@ export class ExtractionStateMachine {
       throw new Error('entities.json must define MON_TYRANT_01.');
     }
 
+    const mimicCfg = data.entities.find((e) => e.id === 'NPC_MIMIC_01');
+    this.mimicTellDelaySec =
+      mimicCfg && mimicCfg.role === 'NPC_Mimic' && mimicCfg.mimicTellDelaySec !== null
+        ? mimicCfg.mimicTellDelaySec
+        : 2.0;
+    this.mimicTellDurationSec =
+      mimicCfg && mimicCfg.role === 'NPC_Mimic' && mimicCfg.mimicTellDurationSec !== null
+        ? mimicCfg.mimicTellDurationSec
+        : 1.8;
+
     this.economy = new EconomyManager(data);
     this.stack = new ShoulderStackSystem(data.economy);
     this.tyrant = new TyrantAiSystem(tyrantCfg);
     this.gadgets = new GadgetSystem(this.economy, data.economy);
+    this.traps = new TrapSystem(data.economy);
     this.loadFloor(this.currentFloor);
   }
 
@@ -185,23 +243,69 @@ export class ExtractionStateMachine {
   }
 
   public getTraps(): readonly FloorTrapSpawn[] {
-    return this.blueprint.traps;
+    return this.traps.getTraps();
+  }
+
+  public getLiftWalkContext(): LiftWalkContext {
+    return {
+      entryLift: this.blueprint.entryLift,
+      exitLift: this.blueprint.exitLift,
+      entryLiftLocked: this.entryLiftLocked,
+      fuseUnlocked: this.fuseUnlocked,
+    };
   }
 
   public isMimicRevealed(): boolean {
-    return false;
+    return this.mimicRevealed;
   }
 
   public getMimicTellRatio(): number {
-    return 0;
+    if (!this.stack.hasMimic() || !this.mimicRevealed) {
+      return 0;
+    }
+    return Math.max(
+      0,
+      Math.min(
+        1,
+        (this.mimicCarriedElapsedSec - this.mimicTellDelaySec) /
+          Math.max(0.05, this.mimicTellDurationSec),
+      ),
+    );
   }
 
   public getObjectiveHint(): string {
+    if (this.mimicRevealed) {
+      return 'DROP MIMIC [F]!';
+    }
     return this.fuseUnlocked ? 'FIND NEW EXIT LIFT!' : 'FIND FUSE';
   }
 
   public requestDropMimic(): boolean {
-    return false;
+    if (this.state !== 'EXPLORING_LOCKED' && this.state !== 'EXTRACTION_UNLOCKED') {
+      return false;
+    }
+    const popped = this.stack.popTopNpc();
+    if (!popped) {
+      return false;
+    }
+    if (popped.isMimic) {
+      const bonus = this.data.economy.mimicExposeBonusCoins;
+      this.economy.addCoins(bonus);
+      if (!this.stack.hasMimic()) {
+        this.mimicCarriedElapsedSec = 0;
+        this.mimicRevealed = false;
+      }
+      this.callbacks.onMimicExposed?.(this.playerX, this.playerZ, bonus);
+      return true;
+    }
+    this.crawlingNpcs.push({
+      npc: popped,
+      x: this.playerX,
+      z: this.playerZ,
+      remainingSec: 7,
+      ageSec: 0,
+    });
+    return true;
   }
 
   public getRemainingNpcs(): readonly FloorNpcSpawn[] {
@@ -221,15 +325,29 @@ export class ExtractionStateMachine {
   }
 
   public isDoorGateOpen(): boolean {
-    return this.state === 'ELEVATOR_ARRIVING' || this.state === 'EXTRACTION_UNLOCKED';
+    return (
+      (this.state === 'ELEVATOR_ARRIVING' && !this.entryLiftLocked) ||
+      this.state === 'EXTRACTION_UNLOCKED'
+    );
+  }
+
+  public isPlayerOnExitLiftPad(): boolean {
+    if (!this.fuseUnlocked) {
+      return false;
+    }
+    return isTileInList(
+      Math.floor(this.playerX),
+      Math.floor(this.playerZ),
+      this.blueprint.exitLift.padTiles,
+    );
   }
 
   public isPlayerOnElevatorPad(): boolean {
-    return isOnTileType(this.blueprint.grid, this.playerX, this.playerZ, 'ELEVATOR_PAD');
+    return this.isPlayerOnExitLiftPad();
   }
 
   public canCloseDoor(): boolean {
-    return this.state === 'EXTRACTION_UNLOCKED' && this.isPlayerOnElevatorPad();
+    return this.state === 'EXTRACTION_UNLOCKED' && this.isPlayerOnExitLiftPad();
   }
 
   public getPlayerIFramesSec(): number {
@@ -273,7 +391,7 @@ export class ExtractionStateMachine {
     const boost =
       this.adrenalineRemainingSec > 0 ? this.data.economy.swipeAdrenalineBoostMult : 1.0;
     const dash = this.gadgets.isDashing() ? this.data.economy.dashSpeedMult : 1.0;
-    return base * drag * boost * dash;
+    return base * drag * boost * dash * this.playerSlowMult;
   }
 
   public getBracketForFloor(floor = this.currentFloor): FloorBracketConfig {
@@ -340,18 +458,26 @@ export class ExtractionStateMachine {
     this.totalRealNpcsOnFloor = this.remainingNpcs.filter((n) => !n.isMimic).length;
     this.bankedNpcsThisFloor = 0;
     this.firstDeliveryRepairSpent = false;
+    this.entryLiftLocked = false;
     this.fuseUnlocked = false;
     this.powerOutage = false;
     this.stack.reset();
     this.crawlingNpcs = [];
     this.gadgets.resetForFloor();
-    this.playerX = this.blueprint.elevatorSpawn.x;
-    this.playerZ = this.blueprint.elevatorSpawn.z;
+    this.traps.reset(this.blueprint.traps);
+    this.playerX = this.blueprint.entryLift.spawn.x;
+    this.playerZ = this.blueprint.entryLift.spawn.z;
     this.playerVelX = 0;
     this.playerVelZ = 0;
-    this.playerFacingRad = Math.PI;
+    const lobbyX = this.blueprint.entryLift.lobbyAnchor.col + 0.5;
+    const lobbyZ = this.blueprint.entryLift.lobbyAnchor.row + 0.5;
+    this.playerFacingRad = Math.atan2(lobbyX - this.playerX, lobbyZ - this.playerZ);
     this.playerIFramesSec = 0;
     this.adrenalineRemainingSec = 0;
+    this.playerSlowRemainingSec = 0;
+    this.playerSlowMult = 1;
+    this.mimicCarriedElapsedSec = 0;
+    this.mimicRevealed = false;
     this.doorClosureRatio = 0;
     this.state = 'ELEVATOR_ARRIVING';
     this.stateTimerSec = this.data.economy.elevatorArriveDurationMs / 1000;
@@ -376,20 +502,37 @@ export class ExtractionStateMachine {
     if (this.adrenalineRemainingSec > 0) {
       this.adrenalineRemainingSec = Math.max(0, this.adrenalineRemainingSec - dt);
     }
+    if (this.playerSlowRemainingSec > 0) {
+      this.playerSlowRemainingSec = Math.max(0, this.playerSlowRemainingSec - dt);
+      if (this.playerSlowRemainingSec <= 0) {
+        this.playerSlowMult = 1;
+      }
+    }
 
+    const liftContext = this.getLiftWalkContext();
     const { expiredDecoy } = this.gadgets.update(dt, (x, z) =>
       this.callbacks.onDecoyPing?.(x, z),
     );
-    if (expiredDecoy && expiredDecoy.blindSec > 0) {
-      const dist = Math.hypot(this.tyrant.x - expiredDecoy.x, this.tyrant.z - expiredDecoy.z);
-      if (dist <= 3.2) {
-        this.tyrant.applyStagger(
-          expiredDecoy.blindSec,
-          0.6,
-          this.tyrant.x - expiredDecoy.x,
-          this.tyrant.z - expiredDecoy.z,
-          this.blueprint.grid,
-        );
+    const activeDecoy = this.gadgets.getActiveDecoy();
+    if (activeDecoy && activeDecoy.clearsHazards) {
+      this.traps.disableWithin(activeDecoy.x, activeDecoy.z, 3.2, this.blueprint.grid);
+    }
+    if (expiredDecoy) {
+      if (expiredDecoy.clearsHazards) {
+        this.traps.disableWithin(expiredDecoy.x, expiredDecoy.z, 3.2, this.blueprint.grid);
+      }
+      if (expiredDecoy.blindSec > 0) {
+        const dist = Math.hypot(this.tyrant.x - expiredDecoy.x, this.tyrant.z - expiredDecoy.z);
+        if (dist <= 3.2) {
+          this.tyrant.applyStagger(
+            expiredDecoy.blindSec,
+            0.6,
+            this.tyrant.x - expiredDecoy.x,
+            this.tyrant.z - expiredDecoy.z,
+            this.blueprint.grid,
+            liftContext,
+          );
+        }
       }
     }
 
@@ -403,7 +546,15 @@ export class ExtractionStateMachine {
         this.doorClosureRatio = 0;
       }
       this.movePlayer(dt, moveInputX, moveInputZ);
-      if (this.playerZ < this.blueprint.doorGateRow - 0.55) {
+      if (
+        !circleTouchesLift(
+          this.playerX,
+          this.playerZ,
+          this.data.economy.playerRadiusTiles,
+          this.blueprint.entryLift,
+        )
+      ) {
+        this.entryLiftLocked = true;
         this.state = 'EXPLORING_LOCKED';
         this.doorClosureRatio = 1;
       }
@@ -421,13 +572,15 @@ export class ExtractionStateMachine {
     }
 
     this.movePlayer(dt, moveInputX, moveInputZ);
-    this.updateCrawlers(dt);
+    this.updateTraps(dt, liftContext);
+    this.updateMimicTell(dt);
+    this.updateCrawlers(dt, liftContext);
     this.checkPickups();
     this.checkFusePull();
 
     if (this.state === 'EXTRACTION_UNLOCKED') {
       this.tryTyrantSnatchCrawler();
-      if (this.isPlayerOnElevatorPad()) this.tryBankStack();
+      if (this.isPlayerOnExitLiftPad()) this.tryBankStack();
       this.tryRescueCrawlers();
     }
 
@@ -446,7 +599,7 @@ export class ExtractionStateMachine {
       noiseRadius,
       this.fuseUnlocked,
       this.powerOutage,
-      this.gadgets.getActiveDecoy(),
+      activeDecoy,
       allowSwipe && this.playerIFramesSec <= 0,
       {
         onTelegraphBeat: (col, row, beat, tile) =>
@@ -456,6 +609,7 @@ export class ExtractionStateMachine {
         onLungeWindup: (x, z) => this.callbacks.onLungeWindup?.(x, z),
         onSwipeHit: () => this.handleTyrantSwipe(),
       },
+      liftContext,
     );
     this.tryDoorThresholdSwipe();
   }
@@ -555,8 +709,8 @@ export class ExtractionStateMachine {
   }
 
   public warpToElevatorPadForQa(): void {
-    this.playerX = this.blueprint.elevatorSpawn.x;
-    this.playerZ = this.blueprint.elevatorSpawn.z;
+    this.playerX = this.blueprint.exitLift.spawn.x;
+    this.playerZ = this.blueprint.exitLift.spawn.z;
     if (this.state === 'EXTRACTION_UNLOCKED') {
       this.tryBankStack();
     }
@@ -627,6 +781,7 @@ export class ExtractionStateMachine {
       'PLAYER',
       this.isDoorGateOpen(),
       this.gadgets.isDashing(),
+      this.getLiftWalkContext(),
     );
     this.playerX = moved.x;
     this.playerZ = moved.z;
@@ -698,12 +853,131 @@ export class ExtractionStateMachine {
     this.state = 'EXTRACTION_UNLOCKED';
     this.doorClosureRatio = 0;
     this.tyrant.awaken();
+    const exit = this.blueprint.exitLift;
     this.callbacks.onFusePulled?.();
+    this.callbacks.onExitLiftUnlocked?.(exit.spawn.x, exit.spawn.z, exit.edge);
     this.callbacks.onPowerOutage?.();
+  }
+
+  private updateTraps(dt: number, liftContext: LiftWalkContext): void {
+    const trapTick = this.traps.update(
+      dt,
+      this.blueprint.grid,
+      {
+        x: this.playerX,
+        z: this.playerZ,
+        facingX: Math.sin(this.playerFacingRad),
+        facingZ: Math.cos(this.playerFacingRad),
+        isDashing: this.gadgets.isDashing(),
+        radiusTiles: this.data.economy.playerRadiusTiles,
+        doorGateOpen: this.isDoorGateOpen(),
+        liftContext,
+      },
+      {
+        x: this.tyrant.x,
+        z: this.tyrant.z,
+        radiusTiles: this.tyrant.radiusTiles,
+        active: this.tyrant.state !== 'STAGGERED',
+      },
+    );
+
+    if (trapTick.playerNextPos) {
+      this.playerX = trapTick.playerNextPos.x;
+      this.playerZ = trapTick.playerNextPos.z;
+    }
+    if (trapTick.playerSlowSec > 0) {
+      this.playerSlowRemainingSec = Math.max(this.playerSlowRemainingSec, trapTick.playerSlowSec);
+      this.playerSlowMult = Math.min(this.playerSlowMult, trapTick.playerSlowMult);
+    }
+    if (trapTick.popTopNpcToCrawler) {
+      const popped = this.stack.popTopNpc();
+      if (popped) {
+        this.crawlingNpcs.push({
+          npc: popped,
+          x: this.playerX,
+          z: this.playerZ,
+          remainingSec: 7,
+          ageSec: 0,
+        });
+        if (!this.stack.hasMimic()) {
+          this.mimicCarriedElapsedSec = 0;
+          this.mimicRevealed = false;
+        }
+        this.callbacks.onTopNpcKnockedOff?.(popped.displayName);
+      }
+    }
+    for (const pulse of trapTick.noisePulses) {
+      this.tyrant.registerNoise(pulse.x, pulse.z, pulse.radiusTiles);
+    }
+    if (trapTick.bonusCoins > 0) {
+      this.economy.addCoins(trapTick.bonusCoins);
+    }
+    const tyrantStagger = Math.max(
+      trapTick.tyrantStaggerSec,
+      trapTick.tyrantStumbleSec,
+      trapTick.tyrantHonkStallSec,
+    );
+    if (tyrantStagger > 0) {
+      this.tyrant.applyStagger(
+        tyrantStagger,
+        trapTick.tyrantStaggerSec > 0 ? 0.4 : 0,
+        0,
+        0,
+        this.blueprint.grid,
+        liftContext,
+      );
+    }
+
+    const trapByUid = new Map<string, FloorTrapSpawn>();
+    for (const trap of this.traps.getTraps()) {
+      trapByUid.set(trap.uid, trap);
+    }
+    for (const evt of trapTick.telegraphs) {
+      const spawn = trapByUid.get(evt.uid);
+      if (spawn) this.callbacks.onTrapTelegraph?.(spawn);
+    }
+    for (const evt of trapTick.triggers) {
+      const spawn = trapByUid.get(evt.uid);
+      if (spawn) this.callbacks.onTrapTriggered?.(spawn, evt.target, evt.callout);
+    }
+    for (const evt of trapTick.counters) {
+      const spawn = trapByUid.get(evt.uid);
+      if (spawn) this.callbacks.onTrapCountered?.(spawn, evt.bonusCoins);
+    }
+  }
+
+  private updateMimicTell(dt: number): void {
+    if (!this.stack.hasMimic()) {
+      this.mimicCarriedElapsedSec = 0;
+      this.mimicRevealed = false;
+      return;
+    }
+    this.mimicCarriedElapsedSec += dt;
+    if (!this.mimicRevealed && this.mimicCarriedElapsedSec >= this.mimicTellDelaySec) {
+      this.mimicRevealed = true;
+      this.callbacks.onMimicRevealed?.(this.mimicTellDurationSec);
+    }
+  }
+
+  private applyNonFatalAmbushHit(): void {
+    const eco = this.data.economy;
+    this.playerIFramesSec = eco.swipeIFramesSec;
+    this.adrenalineRemainingSec = eco.swipeAdrenalineDurationSec;
+    if (this.economy.consumeSuitPlating()) {
+      this.callbacks.onSuitPlatingAbsorbed?.(this.economy.getCurrentSuitPlating());
+    }
   }
 
   private tryBankStack(): void {
     if (this.stack.getCount() === 0) {
+      return;
+    }
+    if (this.stack.hasMimic()) {
+      this.stack.reset();
+      this.mimicCarriedElapsedSec = 0;
+      this.mimicRevealed = false;
+      this.callbacks.onMimicAmbush?.();
+      this.applyNonFatalAmbushHit();
       return;
     }
     const result = this.stack.bankAll();
@@ -720,16 +994,18 @@ export class ExtractionStateMachine {
     this.callbacks.onStackBanked?.(result.count, result.payoutCoins, result.multiplier);
   }
 
-  private updateCrawlers(dt: number): void {
+  private updateCrawlers(dt: number, liftContext: LiftWalkContext): void {
+    const goalCell = this.blueprint.exitLift.lobbyAnchor;
     for (const crawler of this.crawlingNpcs) {
       crawler.remainingSec -= dt;
       crawler.ageSec += dt;
       if (crawler.remainingSec <= 0) continue;
-      const goalRow = this.blueprint.doorGateRow + 1;
-      const path = findGridPath(this.blueprint.grid,
+      const path = findGridPath(
+        this.blueprint.grid,
         { col: Math.floor(crawler.x), row: Math.floor(crawler.z) },
-        { col: Math.floor(this.blueprint.elevatorSpawn.x), row: goalRow },
-        { actor: 'PLAYER', doorGateOpen: this.isDoorGateOpen() });
+        goalCell,
+        { actor: 'PLAYER', doorGateOpen: this.isDoorGateOpen(), liftContext },
+      );
       const next = path?.path[1];
       if (!next) continue;
       const tx = next.col + 0.5;
@@ -737,9 +1013,18 @@ export class ExtractionStateMachine {
       const distance = Math.hypot(tx - crawler.x, tz - crawler.z);
       if (distance <= 0) continue;
       const step = Math.min(distance, 1.25 * dt);
-      const moved = resolveCircleGridMove(this.blueprint.grid, crawler.x, crawler.z,
-        ((tx - crawler.x) / distance) * step, ((tz - crawler.z) / distance) * step,
-        0.2, 'PLAYER', this.isDoorGateOpen());
+      const moved = resolveCircleGridMove(
+        this.blueprint.grid,
+        crawler.x,
+        crawler.z,
+        ((tx - crawler.x) / distance) * step,
+        ((tz - crawler.z) / distance) * step,
+        0.2,
+        'PLAYER',
+        this.isDoorGateOpen(),
+        false,
+        liftContext,
+      );
       crawler.x = moved.x;
       crawler.z = moved.z;
     }
@@ -749,16 +1034,29 @@ export class ExtractionStateMachine {
   private tryDoorThresholdSwipe(): void {
     if (
       this.state !== 'EXTRACTION_UNLOCKED' ||
-      !this.isPlayerOnElevatorPad() ||
+      !this.isPlayerOnExitLiftPad() ||
       this.tyrant.state !== 'PURSUING' ||
       this.playerIFramesSec > 0 ||
       this.gadgets.getActiveDecoy() !== null
-    ) return;
-    const gate = this.blueprint.doorGateRow;
-    const frontRow = Math.floor(this.playerZ) === gate + 1;
-    const aligned = Math.abs(this.tyrant.x - this.playerX) <= this.tyrant.radiusTiles + 0.35;
-    const outsideThreshold = this.tyrant.z < gate && this.tyrant.z >= gate - 1.5;
-    if (frontRow && aligned && outsideThreshold) {
+    ) {
+      return;
+    }
+    const exitLift = this.blueprint.exitLift;
+    const pCol = Math.floor(this.playerX);
+    const pRow = Math.floor(this.playerZ);
+    if (!isCellFrontPad(pCol, pRow, exitLift)) {
+      return;
+    }
+    const tCol = Math.floor(this.tyrant.x);
+    const tRow = Math.floor(this.tyrant.z);
+    if (isTileInLift(tCol, tRow, exitLift)) {
+      return;
+    }
+    const dist = Math.hypot(this.tyrant.x - this.playerX, this.tyrant.z - this.playerZ);
+    if (
+      dist <= this.tyrant.radiusTiles + 1.4 &&
+      hasLineOfSight(this.blueprint.grid, this.tyrant.x, this.tyrant.z, this.playerX, this.playerZ)
+    ) {
       this.handleTyrantSwipe();
     }
   }
@@ -785,10 +1083,16 @@ export class ExtractionStateMachine {
   }
 
   private tryRescueCrawlers(): void {
-    if (Math.floor(this.playerZ) !== this.blueprint.doorGateRow + 1) return;
+    const exitLift = this.blueprint.exitLift;
+    if (!isCellFrontPad(Math.floor(this.playerX), Math.floor(this.playerZ), exitLift)) {
+      return;
+    }
     for (let i = this.crawlingNpcs.length - 1; i >= 0; i--) {
       const crawler = this.crawlingNpcs[i];
-      if (!crawler || Math.floor(crawler.z) < this.blueprint.doorGateRow) continue;
+      if (!crawler) continue;
+      const cCol = Math.floor(crawler.x);
+      const cRow = Math.floor(crawler.z);
+      if (!isTileInLift(cCol, cRow, exitLift)) continue;
       this.crawlingNpcs.splice(i, 1);
       this.stack.pushNpc(crawler.npc, this.economy.getCarryCap());
       this.tryBankStack();
@@ -842,7 +1146,7 @@ export class ExtractionStateMachine {
   private repelTyrantAfterSave(): void {
     const dx = this.tyrant.x - this.playerX;
     const dz = this.tyrant.z - this.playerZ;
-    this.tyrant.applyStagger(3.0, 2.2, dx, dz, this.blueprint.grid);
+    this.tyrant.applyStagger(3.0, 2.2, dx, dz, this.blueprint.grid, this.getLiftWalkContext());
     this.playerIFramesSec = 1.5;
     this.adrenalineRemainingSec = this.data.economy.swipeAdrenalineDurationSec;
   }

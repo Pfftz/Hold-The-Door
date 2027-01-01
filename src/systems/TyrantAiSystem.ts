@@ -12,8 +12,10 @@ import {
   getTileAt,
   hasLineOfSight,
   isDestructibleByTyrant,
+  isTileInLift,
   resolveCircleGridMove,
   setTileAt,
+  type LiftWalkContext,
 } from './GridCollisionSystem';
 
 export interface LoudPing {
@@ -63,6 +65,7 @@ export class TyrantAiSystem {
   private lungeDirX = 0;
   private lungeDirZ = 1;
   private lastLoudPing: LoudPing | null = null;
+  private noiseInvestigatePos: Vec2 | null = null;
   private investigatedDecoyPos: Vec2 | null = null;
 
   constructor(config: TyrantEntityConfig) {
@@ -91,6 +94,7 @@ export class TyrantAiSystem {
     this.lungeWindupRemainingSec = 0;
     this.lungeRemainingSec = 0;
     this.lastLoudPing = null;
+    this.noiseInvestigatePos = null;
     this.investigatedDecoyPos = null;
   }
 
@@ -98,6 +102,19 @@ export class TyrantAiSystem {
     if (this.state === 'PATROL_GUARD') {
       this.state = 'PURSUING';
       this.repathTimerSec = 0;
+    }
+  }
+
+  public registerNoise(x: number, z: number, radiusTiles: number): void {
+    this.lastLoudPing = { x, z, remainingSec: 2.0 };
+    if (Math.hypot(x - this.x, z - this.z) <= radiusTiles) {
+      this.noiseInvestigatePos = { x, z };
+      if (this.state === 'PATROL_GUARD') {
+        this.state = 'PURSUING';
+        this.repathTimerSec = 0;
+      } else if (this.state === 'PURSUING') {
+        this.repathTimerSec = 0;
+      }
     }
   }
 
@@ -131,6 +148,7 @@ export class TyrantAiSystem {
     dirX: number,
     dirZ: number,
     grid: TileType[][],
+    liftContext?: LiftWalkContext,
   ): void {
     this.state = 'STAGGERED';
     this.telegraphTarget = null;
@@ -149,6 +167,8 @@ export class TyrantAiSystem {
         this.radiusTiles,
         'TYRANT',
         false,
+        false,
+        liftContext,
       );
       this.x = moved.x;
       this.z = moved.z;
@@ -169,6 +189,7 @@ export class TyrantAiSystem {
     activeDecoy: ActiveDecoy | null,
     allowSwipe: boolean,
     callbacks?: TyrantUpdateCallbacks,
+    liftContext?: LiftWalkContext,
   ): void {
     if (dt <= 0) {
       return;
@@ -178,6 +199,7 @@ export class TyrantAiSystem {
       this.lastLoudPing.remainingSec -= dt;
       if (this.lastLoudPing.remainingSec <= 0) {
         this.lastLoudPing = null;
+        this.noiseInvestigatePos = null;
       }
     }
 
@@ -246,6 +268,8 @@ export class TyrantAiSystem {
         this.radiusTiles,
         'TYRANT',
         false,
+        false,
+        liftContext,
       );
       this.x = next.x;
       this.z = next.z;
@@ -311,47 +335,89 @@ export class TyrantAiSystem {
           if (d < 0.7) {
             this.patrolIndex = (this.patrolIndex + 1) % this.patrolWaypoints.length;
           } else {
-            this.moveTowards(grid, wp.x, wp.z, this.getEffectiveMoveSpeed() * dt);
+            this.moveTowards(grid, wp.x, wp.z, this.getEffectiveMoveSpeed() * dt, liftContext);
           }
         }
         return;
       }
     }
 
+    const pCol = Math.floor(playerX);
+    const pRow = Math.floor(playerZ);
+    const playerInEntry =
+      liftContext?.entryLift !== undefined && isTileInLift(pCol, pRow, liftContext.entryLift);
+    const playerInExit =
+      liftContext?.exitLift !== undefined && isTileInLift(pCol, pRow, liftContext.exitLift);
+    const playerInAnyLift = playerInEntry || playerInExit;
+    const seesPlayerNow =
+      distToPlayer <= sightRange && hasLineOfSight(grid, this.x, this.z, playerX, playerZ, true);
+
     let rawGoalX = playerX;
     let rawGoalZ = playerZ;
     if (this.state === 'INVESTIGATE_DECOY' && this.investigatedDecoyPos) {
       rawGoalX = this.investigatedDecoyPos.x;
       rawGoalZ = this.investigatedDecoyPos.z;
-    } else if (distToPlayer > 4.5 && Math.floor(playerZ) < doorGateRow) {
+    } else if (
+      this.noiseInvestigatePos &&
+      !seesPlayerNow &&
+      distToPlayer > playerNoiseRadius
+    ) {
+      rawGoalX = this.noiseInvestigatePos.x;
+      rawGoalZ = this.noiseInvestigatePos.z;
+      if (Math.hypot(rawGoalX - this.x, rawGoalZ - this.z) < 0.8) {
+        this.noiseInvestigatePos = null;
+      }
+    } else if (
+      distToPlayer > 4.5 &&
+      (liftContext ? !playerInAnyLift : Math.floor(playerZ) < doorGateRow)
+    ) {
       // Intercept prediction aims 2.5 tiles ahead of player's run vector.
       const speed = Math.hypot(playerVelX, playerVelZ);
       if (speed > 0.8) {
         const leadX = playerX + (playerVelX / speed) * 2.5;
         const leadZ = playerZ + (playerVelZ / speed) * 2.5;
-        const leadCol = Math.max(1, Math.min((grid[0]?.length ?? 28) - 2, Math.floor(leadX)));
-        const leadRow = Math.max(1, Math.min(doorGateRow - 1, Math.floor(leadZ)));
+        const maxCol = (grid[0]?.length ?? 28) - 2;
+        const maxRow = liftContext ? grid.length - 2 : doorGateRow - 1;
+        const leadCol = Math.max(1, Math.min(maxCol, Math.floor(leadX)));
+        const leadRow = Math.max(1, Math.min(maxRow, Math.floor(leadZ)));
         rawGoalX = leadCol + 0.5;
         rawGoalZ = leadRow + 0.5;
       }
     }
 
-    // Clamp pursuit goal strictly outside DOOR_GATE when player stands inside the elevator cab.
+    // Clamp pursuit goal strictly outside lift pads/gates.
     const centerCol = Math.floor((grid[0]?.length ?? 28) / 2);
-    const goalCol =
-      Math.floor(rawGoalZ) >= doorGateRow
-        ? Math.max(centerCol - 1, Math.min(centerCol + 1, Math.floor(rawGoalX)))
-        : Math.max(1, Math.min((grid[0]?.length ?? 28) - 2, Math.floor(rawGoalX)));
-    const goalRow =
-      Math.floor(rawGoalZ) >= doorGateRow
-        ? doorGateRow - 1
-        : Math.max(1, Math.min(doorGateRow - 1, Math.floor(rawGoalZ)));
+    let goalCol: number;
+    let goalRow: number;
+    if (liftContext) {
+      const gCol = Math.floor(rawGoalX);
+      const gRow = Math.floor(rawGoalZ);
+      if (liftContext.exitLift && isTileInLift(gCol, gRow, liftContext.exitLift)) {
+        goalCol = liftContext.exitLift.lobbyAnchor.col;
+        goalRow = liftContext.exitLift.lobbyAnchor.row;
+      } else if (liftContext.entryLift && isTileInLift(gCol, gRow, liftContext.entryLift)) {
+        goalCol = liftContext.entryLift.lobbyAnchor.col;
+        goalRow = liftContext.entryLift.lobbyAnchor.row;
+      } else {
+        goalCol = Math.max(1, Math.min((grid[0]?.length ?? 28) - 2, gCol));
+        goalRow = Math.max(1, Math.min(grid.length - 2, gRow));
+      }
+    } else {
+      goalCol =
+        Math.floor(rawGoalZ) >= doorGateRow
+          ? Math.max(centerCol - 1, Math.min(centerCol + 1, Math.floor(rawGoalX)))
+          : Math.max(1, Math.min((grid[0]?.length ?? 28) - 2, Math.floor(rawGoalX)));
+      goalRow =
+        Math.floor(rawGoalZ) >= doorGateRow
+          ? doorGateRow - 1
+          : Math.max(1, Math.min(doorGateRow - 1, Math.floor(rawGoalZ)));
+    }
 
     // Trigger Hallway Lunge when pursuing with clear sightlines outside cab.
     if (
       this.state === 'PURSUING' &&
       this.lungeCooldownSec <= 0 &&
-      Math.floor(playerZ) < doorGateRow &&
+      (liftContext ? !playerInAnyLift : Math.floor(playerZ) < doorGateRow) &&
       distToPlayer >= this.config.lungeMinDistTiles &&
       distToPlayer <= this.config.lungeMaxDistTiles &&
       hasLineOfSight(grid, this.x, this.z, playerX, playerZ, true)
@@ -373,11 +439,13 @@ export class TyrantAiSystem {
       const walkRes = findGridPath(grid, startCell, goalCell, {
         actor: 'TYRANT',
         doorGateOpen: false,
+        liftContext,
       });
       const smashRes = findGridPath(grid, startCell, goalCell, {
         actor: 'TYRANT',
         doorGateOpen: false,
         destructibleCosts: DESTRUCTIBLE_COSTS,
+        liftContext,
       });
 
       const walkCost = walkRes ? walkRes.cost : Infinity;
@@ -415,7 +483,7 @@ export class TyrantAiSystem {
       if (Math.hypot(tx - this.x, tz - this.z) < 0.25 && this.cachedPath.length > 1) {
         this.cachedPath.shift();
       }
-      this.moveTowards(grid, tx, tz, this.getEffectiveMoveSpeed() * dt);
+      this.moveTowards(grid, tx, tz, this.getEffectiveMoveSpeed() * dt, liftContext);
     }
 
     if (
@@ -454,7 +522,13 @@ export class TyrantAiSystem {
     callbacks?.onWallBreached?.(col, row, bx, bz, prevTile);
   }
 
-  private moveTowards(grid: TileType[][], targetX: number, targetZ: number, step: number): void {
+  private moveTowards(
+    grid: TileType[][],
+    targetX: number,
+    targetZ: number,
+    step: number,
+    liftContext?: LiftWalkContext,
+  ): void {
     const dx = targetX - this.x;
     const dz = targetZ - this.z;
     const dist = Math.hypot(dx, dz);
@@ -474,6 +548,8 @@ export class TyrantAiSystem {
       this.radiusTiles,
       'TYRANT',
       false,
+      false,
+      liftContext,
     );
     this.x = next.x;
     this.z = next.z;

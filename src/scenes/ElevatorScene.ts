@@ -23,7 +23,18 @@ import { eventBus } from '../services/EventBus';
 import { platformService } from '../services/PlatformService';
 import { getPhonePoolState, getPlayerLightTransform } from '../systems/PhoneBeam';
 import type { FloorBlueprint } from '../systems/FloorBlueprintGenerator';
+import type { LiftEdge, LiftSpec } from '../types/schema';
 import { createUiButton } from './uiHelpers';
+
+interface LiftVisualRig {
+  edge: LiftEdge;
+  padMesh: Phaser.GameObjects.Mesh3D;
+  doorLeft: Phaser.GameObjects.Mesh3D;
+  doorRight: Phaser.GameObjects.Mesh3D;
+  gateCenterX: number;
+  gateCenterZ: number;
+  horizontal: boolean;
+}
 
 interface ProjectedIndicator {
   x: number;
@@ -46,9 +57,8 @@ export class ElevatorScene extends Phaser.Scene {
   private dustEmitter!: Phaser.GameObjects.ParticleEmitter3D;
   private shardEmitter!: Phaser.GameObjects.ParticleEmitter3D;
   private noiseRingMesh!: Phaser.GameObjects.Mesh3D;
-  private doorLeftMesh!: Phaser.GameObjects.Mesh3D;
-  private doorRightMesh!: Phaser.GameObjects.Mesh3D;
-  private elevatorPadMesh!: Phaser.GameObjects.Mesh3D;
+  private entryLiftRig!: LiftVisualRig;
+  private exitLiftRig!: LiftVisualRig;
   private cableMeshes: Phaser.GameObjects.Mesh3D[] = [];
   private phonePool: Phaser.GameObjects.Mesh3D | null = null;
   private crawlingRigs = new Map<string, CrawlingNpcRig3D>();
@@ -227,7 +237,8 @@ export class ElevatorScene extends Phaser.Scene {
       state === 'EXTRACTION_UNLOCKED'
     ) {
       const bp = gameSession.getBlueprint();
-      if (`${bp.floorNumber}:${bp.archetype}` !== this.builtFloorKey) {
+      const key = `${bp.floorNumber}:${bp.archetype}:${bp.stageShape}:${bp.entryLift.edge}:${bp.exitLift.edge}`;
+      if (key !== this.builtFloorKey) {
         this.buildDioramaForBlueprint(bp);
       }
     }
@@ -327,7 +338,7 @@ export class ElevatorScene extends Phaser.Scene {
     this.cableMeshes = [];
     this.phonePool = null;
     this.crawlingRigs.clear();
-    this.builtFloorKey = `${bp.floorNumber}:${bp.archetype}`;
+    this.builtFloorKey = `${bp.floorNumber}:${bp.archetype}:${bp.stageShape}:${bp.entryLift.edge}:${bp.exitLift.edge}`;
     this.applyPowerOutageLighting(gameSession.isPowerOutage());
 
     const half = bp.size / 2;
@@ -375,19 +386,10 @@ export class ElevatorScene extends Phaser.Scene {
       }
     }
 
-    const centerCol = Math.floor(bp.size / 2);
-    this.elevatorPadMesh = world
-      .addPlane(centerCol + 0.5, 0.025, bp.doorGateRow + 1.5, 2.9, 1.9)
-      .setTint(0x0284c7)
-      .setLighting(false)
-      .setGlow(0.2);
-
-    this.doorLeftMesh = world
-      .addBox(centerCol - 0.35, 0.9, bp.doorGateRow + 0.5, 1.48, 1.8, 0.22)
-      .setTint(0x64748b);
-    this.doorRightMesh = world
-      .addBox(centerCol + 1.35, 0.9, bp.doorGateRow + 0.5, 1.48, 1.8, 0.22)
-      .setTint(0x64748b);
+    this.entryLiftRig = this.createLiftVisualRig(world, bp.entryLift, 0x0284c7, 0.2);
+    this.exitLiftRig = this.createLiftVisualRig(world, bp.exitLift, 0x0284c7, 0.2);
+    this.syncLiftDoors(this.entryLiftRig, gameSession.doorClosureRatio);
+    this.syncLiftDoors(this.exitLiftRig, gameSession.isFuseUnlocked() ? 0 : 1);
 
     for (const cell of bp.cablePath) {
       const seg = world
@@ -440,7 +442,7 @@ export class ElevatorScene extends Phaser.Scene {
     }
 
     this.noiseRingMesh = world
-      .addCylinder(bp.elevatorSpawn.x, 0.028, bp.elevatorSpawn.z, 3.0, 0.02, undefined, undefined, 24)
+      .addCylinder(bp.entryLift.spawn.x, 0.028, bp.entryLift.spawn.z, 3.0, 0.02, undefined, undefined, 24)
       .setTint(0xe11d48)
       .setAlpha(0.16)
       .setTransparent()
@@ -642,21 +644,97 @@ export class ElevatorScene extends Phaser.Scene {
 
     // Sync Fuse & cable shift.
     const unlocked = gameSession.isFuseUnlocked();
+    const state = gameSession.getState();
     this.fuseRig.core.setTint(unlocked ? 0x34d399 : 0xfbbf24);
-    this.elevatorPadMesh.setTint(unlocked ? 0x059669 : 0x0284c7);
+    this.entryLiftRig.padMesh.setTint(state === 'ELEVATOR_ARRIVING' ? 0x0284c7 : 0x334155);
+    this.exitLiftRig.padMesh.setTint(unlocked ? 0x059669 : 0x0284c7);
     const cableColor = unlocked ? 0x34d399 : 0xfbbf24;
     const cablePulse = 0.72 + Math.sin(this.pulseClockSec * 5) * 0.2;
     for (const seg of this.cableMeshes) {
       seg.setTint(cableColor).setGlow(cablePulse);
     }
 
-    const bp = gameSession.getBlueprint();
-    const centerCol = Math.floor(bp.size / 2);
-    const openOffset = (1 - gameSession.doorClosureRatio) * 1.15;
-    this.doorLeftMesh.x = centerCol - 0.25 - openOffset;
-    this.doorRightMesh.x = centerCol + 1.25 + openOffset;
+    const entryClosure = state === 'ELEVATOR_ARRIVING' ? gameSession.doorClosureRatio : 1;
+    const exitClosure = !unlocked
+      ? 1
+      : state === 'DOOR_CLOSING'
+        ? gameSession.doorClosureRatio
+        : 0;
+    this.syncLiftDoors(this.entryLiftRig, entryClosure);
+    this.syncLiftDoors(this.exitLiftRig, exitClosure);
 
     this.rubblePool.update(dt);
+  }
+
+  private createLiftVisualRig(
+    world: Phaser.GameObjects.World3D,
+    lift: LiftSpec,
+    padTint: number,
+    padGlow: number,
+  ): LiftVisualRig {
+    const horizontal = lift.edge === 'N' || lift.edge === 'S';
+    let sumX = 0;
+    let sumZ = 0;
+    for (const p of lift.padTiles) {
+      sumX += p.col + 0.5;
+      sumZ += p.row + 0.5;
+    }
+    const count = Math.max(1, lift.padTiles.length);
+    const padX = sumX / count;
+    const padZ = sumZ / count;
+    const padW = horizontal ? 2.9 : 1.9;
+    const padD = horizontal ? 1.9 : 2.9;
+
+    const padMesh = world
+      .addPlane(padX, 0.025, padZ, padW, padD)
+      .setTint(padTint)
+      .setLighting(false)
+      .setGlow(padGlow);
+
+    let gSumX = 0;
+    let gSumZ = 0;
+    for (const g of lift.doorGateTiles) {
+      gSumX += g.col + 0.5;
+      gSumZ += g.row + 0.5;
+    }
+    const gCount = Math.max(1, lift.doorGateTiles.length);
+    const gateCenterX = gSumX / gCount;
+    const gateCenterZ = gSumZ / gCount;
+
+    const leafW = horizontal ? 1.48 : 0.22;
+    const leafD = horizontal ? 0.22 : 1.48;
+    const doorLeft = world
+      .addBox(gateCenterX, 0.9, gateCenterZ, leafW, 1.8, leafD)
+      .setTint(0x64748b);
+    const doorRight = world
+      .addBox(gateCenterX, 0.9, gateCenterZ, leafW, 1.8, leafD)
+      .setTint(0x64748b);
+
+    return {
+      edge: lift.edge,
+      padMesh,
+      doorLeft,
+      doorRight,
+      gateCenterX,
+      gateCenterZ,
+      horizontal,
+    };
+  }
+
+  private syncLiftDoors(rig: LiftVisualRig, closureRatio: number): void {
+    const clamped = Math.max(0, Math.min(1, closureRatio));
+    const offset = 0.75 + (1 - clamped) * 1.15;
+    if (rig.horizontal) {
+      rig.doorLeft.x = rig.gateCenterX - offset;
+      rig.doorLeft.z = rig.gateCenterZ;
+      rig.doorRight.x = rig.gateCenterX + offset;
+      rig.doorRight.z = rig.gateCenterZ;
+    } else {
+      rig.doorLeft.x = rig.gateCenterX;
+      rig.doorLeft.z = rig.gateCenterZ - offset;
+      rig.doorRight.x = rig.gateCenterX;
+      rig.doorRight.z = rig.gateCenterZ + offset;
+    }
   }
 
   private projectEdgeIndicator(wx: number, wy: number, wz: number): ProjectedIndicator {

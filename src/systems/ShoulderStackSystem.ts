@@ -54,6 +54,21 @@ export class ShoulderStackSystem {
     return this.stack.pop() ?? null;
   }
 
+  public hasMimic(): boolean {
+    return this.stack.some((item) => item.isMimic);
+  }
+
+  public popMimic(): StackedNpc | null {
+    for (let i = this.stack.length - 1; i >= 0; i--) {
+      const item = this.stack[i];
+      if (item && item.isMimic) {
+        this.stack.splice(i, 1);
+        return item;
+      }
+    }
+    return null;
+  }
+
   public getSpeedMultiplier(count = this.stack.length): number {
     const penalty = Math.min(
       this.economy.maxCarrySpeedPenalty,
