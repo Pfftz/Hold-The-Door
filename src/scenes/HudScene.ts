@@ -14,6 +14,8 @@ export class HudScene extends Phaser.Scene {
   private closeBtn!: UiButton;
   private dashBtn!: UiButton;
   private decoyBtn!: UiButton;
+  private dropMimicBtn!: UiButton;
+  private dropMimicGuard!: Phaser.GameObjects.Container;
   private pauseBtn!: UiButton;
 
   private bannerContainer!: Phaser.GameObjects.Container;
@@ -67,12 +69,16 @@ export class HudScene extends Phaser.Scene {
     });
   }
 
-  public override update(_time: number, deltaMs: number): void {
+  public override update(time: number, deltaMs: number): void {
     if (this.bannerTimerSec > 0) {
       this.bannerTimerSec -= deltaMs / 1000;
       if (this.bannerTimerSec <= 0) {
         this.bannerContainer.setVisible(false);
       }
+    }
+    if (this.dropMimicBtn?.container.visible) {
+      const pulse = 1 + Math.sin(time * 0.012) * 0.05;
+      this.dropMimicBtn.container.setScale(pulse);
     }
   }
 
@@ -193,6 +199,37 @@ export class HudScene extends Phaser.Scene {
         eventBus.emit('CLOSE_DOOR_REQUESTED');
       },
     });
+
+    this.dropMimicGuard = this.add.container(118, 1030).setSize(184, 144).setInteractive().setVisible(false);
+    this.dropMimicGuard.on(
+      Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN,
+      (
+        _pointer: Phaser.Input.Pointer,
+        _lx: number,
+        _ly: number,
+        event: Phaser.Types.Input.EventData,
+      ) => {
+        event.stopPropagation();
+      },
+    );
+
+    this.dropMimicBtn = createUiButton(this, {
+      x: 118,
+      y: 1030,
+      width: 156,
+      height: 114,
+      label: 'DROP\nMIMIC [F]',
+      sublabel: 'EXPOSE!',
+      fillColor: 0x581c87,
+      borderColor: 0xe879f9,
+      textColor: '#FAE8FF',
+      fontSize: 18,
+      radius: 14,
+      onPress: () => {
+        eventBus.emit('DROP_MIMIC_REQUESTED');
+      },
+    });
+    this.dropMimicBtn.container.setVisible(false);
   }
 
   private buildBanner(): void {
@@ -527,7 +564,7 @@ export class HudScene extends Phaser.Scene {
     this.unsubs.push(
       eventBus.on('RUN_ENDED', (payload) => {
         this.endTitle
-          .setText(payload.result === 'VICTORY' ? 'PHASE A COMPLETE!' : 'EXTRACTION FAILED')
+          .setText(payload.result === 'VICTORY' ? 'GRAND LOBBY CLEARED!' : 'EXTRACTION FAILED')
           .setColor(payload.result === 'VICTORY' ? '#34D399' : '#FDA4AF');
         this.endSummary.setText(
           `Floors Cleared: ${payload.floorsCleared}\nNPCs Banked: ${payload.totalBankedNpcs}\nClean Sweeps: ${payload.cleanSweeps}\nCoins Earned: ${payload.totalCoinsEarned}c  (Best: ${payload.bestScore}c)\nGear: LV${payload.toolLevel} ${payload.toolName}`,
@@ -552,7 +589,7 @@ export class HudScene extends Phaser.Scene {
   }
 
   private applySnapshot(snap: HudSnapshot): void {
-    this.floorText.setText(`FLOOR ${snap.floor}`);
+    this.floorText.setText(`FL ${snap.floor} · ${snap.stageShape}`);
     this.coinsText.setText(`${snap.coins}c`);
 
     const multStr = snap.stackCount > 0 ? ` (${snap.stackMultiplier.toFixed(1)}x)` : '';
@@ -564,11 +601,20 @@ export class HudScene extends Phaser.Scene {
       .setText(`PLATE ${snap.suitPlating}/${snap.maxSuitPlating}`)
       .setColor(snap.suitPlating > 0 ? '#38BDF8' : '#CBD5E1');
 
-    const mapLabel = snap.archetype.replace('_', ' ');
-    const goalStr = snap.powerOutage
-      ? `OUTAGE! EXIT (${snap.bankedNpcsThisFloor}/${snap.totalRealNpcsOnFloor})`
-      : `${mapLabel} | Pull Fuse`;
-    this.statusText.setText(goalStr);
+    this.statusText
+      .setText(`${snap.objectiveHint} (${snap.bankedNpcsThisFloor}/${snap.totalRealNpcsOnFloor})`)
+      .setColor(
+        snap.mimicRevealed
+          ? '#F5D0FE'
+          : snap.fuseUnlocked
+            ? '#34D399'
+            : '#FDE68A',
+      );
+
+    const showDrop = snap.mimicRevealed && !snap.paused;
+    this.dropMimicBtn.container.setVisible(showDrop);
+    this.dropMimicGuard.setVisible(showDrop);
+    this.dropMimicBtn.setEnabled(showDrop);
 
     this.dashBtn.setEnabled(snap.dashReady && !snap.paused);
     this.dashBtn.setLabels(

@@ -18,7 +18,14 @@ export type SfxId =
   | 'pickup'
   | 'shield_block'
   | 'breach_repel'
-  | 'ui_click';
+  | 'ui_click'
+  | 'trap_creak'
+  | 'trap_honk'
+  | 'trap_slip'
+  | 'trap_boing'
+  | 'mimic_giggle'
+  | 'mimic_expose'
+  | 'exit_lift_unlock';
 
 const UI_PERMITTED_SFX = new Set<SfxId>(['ui_click', 'stack_bank', 'pickup', 'door_slam']);
 
@@ -230,6 +237,40 @@ export class AudioService {
         break;
       case 'ui_click':
         this.playTone(ctx, 'sine', 640, 480, 0.055, 0.11);
+        break;
+      case 'trap_creak':
+        this.playTone(ctx, 'sawtooth', 165, 72, 0.28, 0.14);
+        this.playNoise(ctx, 420, 0.14, 0.08);
+        break;
+      case 'trap_honk':
+        this.playTone(ctx, 'sawtooth', 392, 349, 0.16, 0.18);
+        this.playTone(ctx, 'square', 466, 415, 0.16, 0.14, 0.02);
+        this.playTone(ctx, 'sawtooth', 392, 311, 0.18, 0.16, 0.14);
+        break;
+      case 'trap_slip':
+        this.playTone(ctx, 'sine', 340, 1480, 0.26, 0.16);
+        this.playNoise(ctx, 1800, 0.12, 0.08);
+        break;
+      case 'trap_boing':
+        this.playTone(ctx, 'sine', 210, 520, 0.12, 0.16);
+        this.playTone(ctx, 'triangle', 520, 260, 0.12, 0.12, 0.11);
+        this.playTone(ctx, 'sine', 260, 440, 0.12, 0.1, 0.21);
+        break;
+      case 'mimic_giggle':
+        this.playTone(ctx, 'triangle', 740, 1080, 0.07, 0.13);
+        this.playTone(ctx, 'triangle', 880, 1280, 0.07, 0.13, 0.07);
+        this.playTone(ctx, 'triangle', 680, 1180, 0.08, 0.13, 0.14);
+        this.playTone(ctx, 'square', 960, 1440, 0.08, 0.1, 0.21);
+        break;
+      case 'mimic_expose':
+        this.playNoise(ctx, 1600, 0.09, 0.16);
+        this.playTone(ctx, 'triangle', 587, 880, 0.09, 0.14, 0.03);
+        this.playTone(ctx, 'triangle', 880, 1318, 0.14, 0.15, 0.1);
+        break;
+      case 'exit_lift_unlock':
+        this.playNoise(ctx, 480, 0.18, 0.2);
+        this.playTone(ctx, 'sawtooth', 110, 55, 0.16, 0.18);
+        this.playTone(ctx, 'triangle', 220, 660, 0.34, 0.16, 0.1);
         break;
     }
   }

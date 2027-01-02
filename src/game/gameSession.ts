@@ -6,7 +6,7 @@ import { platformService } from '../services/PlatformService';
 
 export const gameSession = new ExtractionStateMachine(GAME_DATA, {
   startFloor: GAME_DATA.economy.startFloor,
-  targetVictoryFloor: GAME_DATA.economy.phaseAVictoryFloor,
+  targetVictoryFloor: GAME_DATA.economy.fullGameVictoryFloor,
 });
 
 export function wireGameSessionCallbacks(): void {
@@ -122,6 +122,74 @@ export function wireGameSessionCallbacks(): void {
     onDecoyPing: (x, z) => {
       audioService.playSfx('decoy_ping');
       eventBus.emit('DECOY_PING', { x, z });
+    },
+    onExitLiftUnlocked: (x, z, edge) => {
+      audioService.playSfx('exit_lift_unlock');
+      eventBus.emit('EXIT_LIFT_UNLOCKED', { x, z, edge });
+    },
+    onTrapTelegraph: (trap) => {
+      if (trap.type === 'TRAP_LOOSE_TILE') {
+        audioService.playSfx('trap_creak');
+      }
+      eventBus.emit('TRAP_TELEGRAPH', {
+        uid: trap.uid,
+        type: trap.type,
+        x: trap.x,
+        z: trap.z,
+      });
+    },
+    onTrapTriggered: (trap, target, callout) => {
+      const sfx =
+        trap.type === 'TRAP_CLOWN_MAT'
+          ? 'trap_honk'
+          : trap.type === 'TRAP_SOAP_SLIDE'
+            ? 'trap_slip'
+            : trap.type === 'TRAP_FAKE_VIP'
+              ? 'trap_boing'
+              : 'trap_creak';
+      audioService.playSfx(sfx);
+      eventBus.emit('TRAP_TRIGGERED', {
+        uid: trap.uid,
+        type: trap.type,
+        target,
+        x: trap.x,
+        z: trap.z,
+        callout,
+      });
+    },
+    onTrapCountered: (trap, bonusCoins) => {
+      audioService.playSfx(trap.type === 'TRAP_FAKE_VIP' ? 'trap_boing' : 'dash_whoosh');
+      eventBus.emit('TRAP_COUNTERED', {
+        uid: trap.uid,
+        type: trap.type,
+        x: trap.x,
+        z: trap.z,
+        bonusCoins,
+      });
+    },
+    onMimicRevealed: (tellDurationSec) => {
+      audioService.playSfx('mimic_giggle');
+      eventBus.emit('MIMIC_REVEALED', { tellDurationSec });
+      eventBus.emit('BANNER_MESSAGE', {
+        text: 'MIMIC ON YOUR BACK! PRESS [F] TO DROP!',
+        tone: 'DANGER',
+      });
+    },
+    onMimicExposed: (x, z, bonusCoins) => {
+      audioService.playSfx('mimic_expose');
+      eventBus.emit('MIMIC_EXPOSED', { x, z, bonusCoins });
+      eventBus.emit('BANNER_MESSAGE', {
+        text: `MIMIC EXPOSED! +${bonusCoins}c`,
+        tone: 'REWARD',
+      });
+    },
+    onMimicAmbush: () => {
+      audioService.playSfx('knock_off');
+      eventBus.emit('MIMIC_AMBUSH');
+      eventBus.emit('BANNER_MESSAGE', {
+        text: 'MIMIC AMBUSH! STACK STUNNED!',
+        tone: 'DANGER',
+      });
     },
     onFloorSettled: (summary) => {
       audioService.playSfx('door_slam');

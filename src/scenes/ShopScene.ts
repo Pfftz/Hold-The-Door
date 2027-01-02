@@ -11,6 +11,7 @@ export class ShopScene extends Phaser.Scene {
   private focusedIndex = 0;
   private coinsHeader!: Phaser.GameObjects.Text;
   private upgradeButtons = new Map<UpgradeId, UiButton>();
+  private secondChanceBtn: UiButton | null = null;
 
   constructor() {
     super('ShopScene');
@@ -19,6 +20,7 @@ export class ShopScene extends Phaser.Scene {
   public create(): void {
     this.buttons = [];
     this.upgradeButtons.clear();
+    this.secondChanceBtn = null;
     this.focusedIndex = 0;
 
     this.add.rectangle(360, 640, 720, 1280, 0x090b10, 0.92).setInteractive();
@@ -75,20 +77,49 @@ export class ShopScene extends Phaser.Scene {
       this.buttons.push(btn);
     }
 
-    this.add
-      .text(
-        360,
-        904,
-        'Formula: cost(n) = 20 + 8n + n^2  |  Every floor generates a new map.\nSweep all NPCs for +40c bonus. First survivor delivery repairs one Suit Plate.',
-        {
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '16px',
-          color: '#CBD5E1',
-          align: 'center',
-          lineSpacing: 6,
+    const save = gameSession.buildSaveData(true);
+    if (save.pendingBracketOffer && !gameSession.economy.getHasSecondChance()) {
+      const offerBtn = createUiButton(this, {
+        x: 360,
+        y: 916,
+        width: 590,
+        height: 96,
+        label: '',
+        sublabel: '',
+        fillColor: 0x451a03,
+        borderColor: 0xfbbf24,
+        textColor: '#FDE68A',
+        fontSize: 19,
+        onPress: () => {
+          const eco = gameSession.economy;
+          if (eco.getHasSecondChance()) return;
+          const free =
+            gameSession.getCleanSweepStreak() >= GAME_DATA.economy.secondChanceFreeSweepStreak;
+          if (free || eco.spendCoins(GAME_DATA.economy.secondChanceOfferCost)) {
+            eco.grantSecondChance();
+            void platformService.saveActiveRun(gameSession.buildSaveData(true));
+            this.refreshCards();
+          }
         },
-      )
-      .setOrigin(0.5);
+      });
+      this.secondChanceBtn = offerBtn;
+      this.buttons.push(offerBtn);
+    } else {
+      this.add
+        .text(
+          360,
+          904,
+          'Formula: cost(n) = 20 + 8n + n^2  |  Every floor generates a new map.\nSweep all NPCs for +40c bonus. First survivor delivery repairs one Suit Plate.',
+          {
+            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontSize: '16px',
+            color: '#CBD5E1',
+            align: 'center',
+            lineSpacing: 6,
+          },
+        )
+        .setOrigin(0.5);
+    }
 
     const nextBtn = createUiButton(this, {
       x: 360,
@@ -152,6 +183,22 @@ export class ShopScene extends Phaser.Scene {
         cfg.summary,
       );
       btn.setEnabled(eco.canPurchaseUpgrade(cfg.id));
+    }
+
+    if (this.secondChanceBtn) {
+      const owned = eco.getHasSecondChance();
+      const free =
+        gameSession.getCleanSweepStreak() >= GAME_DATA.economy.secondChanceFreeSweepStreak;
+      const cost = GAME_DATA.economy.secondChanceOfferCost;
+      this.secondChanceBtn.setLabels(
+        owned
+          ? 'SECOND CHANCE ARMED'
+          : free
+            ? 'BRACKET 2 OFFER: SECOND CHANCE (FREE SWEEP!)'
+            : `BRACKET 2 OFFER: SECOND CHANCE (${cost}c)`,
+        'Auto-staggers Stalker once if breached with an empty stack',
+      );
+      this.secondChanceBtn.setEnabled(!owned && (free || eco.getCoins() >= cost));
     }
   }
 
